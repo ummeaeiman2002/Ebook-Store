@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  MAX_COVER_BYTES,
+  MAX_PDF_BYTES,
+} from '@/features/ebooks/constants';
+import {
+  ebookInputSchema,
+  slugify,
+  uploadSignSchema,
+} from '@/backend/ebooks/validation';
+
+const validEbook = {
+  title: 'A Secure Ebook',
+  slug: 'a-secure-ebook',
+  description: 'About the ebook.',
+  price_pkr: '1500',
+  status: 'draft',
+  cover_path: '3f2504e0-4f89-41d3-9a0c-0305e82c3301.webp',
+  pdf_path: '3f2504e0-4f89-41d3-9a0c-0305e82c3302.pdf',
+};
+
+describe('slugify', () => {
+  it('normalizes titles into URL-safe slugs', () => {
+    expect(slugify('  À Secure Ebook!  ')).toBe('a-secure-ebook');
+    expect(slugify('Multiple --- dashes')).toBe('multiple-dashes');
+    expect(slugify('')).toBe('');
+  });
+
+  it('truncates long slugs without a trailing hyphen', () => {
+    const slug = slugify(`${'a'.repeat(119)} word`);
+
+    expect(slug.length).toBeLessThanOrEqual(120);
+    expect(slug.endsWith('-')).toBe(false);
+  });
+});
+
+describe('ebook input validation', () => {
+  it('converts whole-rupee prices to numbers', () => {
+    const parsed = ebookInputSchema.parse(validEbook);
+
+    expect(parsed.price_pkr).toBe(1500);
+  });
+
+  it('rejects invalid prices and statuses', () => {
+    expect(
+      ebookInputSchema.safeParse({ ...validEbook, price_pkr: '-1' }).success,
+    ).toBe(false);
+    expect(
+      ebookInputSchema.safeParse({ ...validEbook, price_pkr: '10.50' }).success,
+    ).toBe(false);
+    expect(
+      ebookInputSchema.safeParse({
+        ...validEbook,
+        price_pkr: '1000001',
+      }).success,
+    ).toBe(false);
+    expect(
+      ebookInputSchema.safeParse({ ...validEbook, status: 'deleted' }).success,
+    ).toBe(false);
+  });
+
+  it('rejects unsafe file paths', () => {
+    expect(
+      ebookInputSchema.safeParse({
+        ...validEbook,
+        pdf_path: '../private/book.pdf',
+      }).success,
+    ).toBe(false);
+    expect(
+      ebookInputSchema.safeParse({
+        ...validEbook,
+        cover_path: 'not a path',
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('upload signing validation', () => {
+  it('accepts supported cover and PDF uploads', () => {
+    expect(
+      uploadSignSchema.safeParse({
+        kind: 'cover',
+        filename: 'cover.webp',
+        contentType: 'image/webp',
+        size: MAX_COVER_BYTES,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      uploadSignSchema.safeParse({
+        kind: 'pdf',
+        filename: 'ebook.pdf',
+        contentType: 'application/pdf',
+        size: MAX_PDF_BYTES,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects oversized or mismatched uploads', () => {
+    expect(
+      uploadSignSchema.safeParse({
+        kind: 'cover',
+        filename: 'cover.svg',
+        contentType: 'image/svg+xml',
+        size: 100,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      uploadSignSchema.safeParse({
+        kind: 'pdf',
+        filename: 'ebook.exe',
+        contentType: 'application/pdf',
+        size: 100,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      uploadSignSchema.safeParse({
+        kind: 'pdf',
+        filename: 'ebook.pdf',
+        contentType: 'application/pdf',
+        size: MAX_PDF_BYTES + 1,
+      }).success,
+    ).toBe(false);
+  });
+});

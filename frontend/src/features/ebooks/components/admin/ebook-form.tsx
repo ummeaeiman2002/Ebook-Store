@@ -1,0 +1,285 @@
+"use client";
+
+import type { ChangeEvent } from "react";
+import { useActionState, useState } from "react";
+import Link from "next/link";
+import { AlertCircle, CheckCircle2 } from "lucide-react";
+
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import type { Ebook, EbookStatus } from "@/types/domain";
+import { createEbookAction, updateEbookAction } from "@/backend/ebooks/actions";
+import {
+  initialEbookFormState,
+  type EbookFormState,
+} from "../../form-state";
+import { slugify } from "@/backend/ebooks/validation";
+import { UploadField } from "./upload-field";
+
+type EbookFormProps = {
+  mode: "create" | "edit";
+  ebook?: Ebook;
+};
+
+const initialState: EbookFormState = initialEbookFormState;
+
+export function EbookForm({ mode, ebook }: EbookFormProps) {
+  const [title, setTitle] = useState(ebook?.title ?? "");
+  const [slug, setSlug] = useState(ebook?.slug ?? "");
+  const [slugEdited, setSlugEdited] = useState(Boolean(ebook));
+  const [status, setStatus] = useState<EbookStatus>(ebook?.status ?? "draft");
+  const [coverPath, setCoverPath] = useState<string | null>(
+    ebook?.cover_path ?? null,
+  );
+  const [pdfPath, setPdfPath] = useState<string | null>(
+    ebook?.pdf_path ?? null,
+  );
+
+  const action = mode === "create" ? createEbookAction : updateEbookAction;
+  const [state, formAction, pending] = useActionState(action, initialState);
+
+  function handleTitleChange(event: ChangeEvent<HTMLInputElement>): void {
+    const value = event.target.value;
+    setTitle(value);
+
+    if (!slugEdited) {
+      setSlug(slugify(value));
+    }
+  }
+
+  function handleSlugChange(event: ChangeEvent<HTMLInputElement>): void {
+    setSlugEdited(true);
+    setSlug(event.target.value);
+  }
+
+  return (
+    <form action={formAction} className="space-y-6">
+      {mode === "edit" && ebook && (
+        <input type="hidden" name="id" value={ebook.id} />
+      )}
+      <input type="hidden" name="cover_path" value={coverPath ?? ""} />
+      <input type="hidden" name="pdf_path" value={pdfPath ?? ""} />
+
+      {state.message && (
+        <Alert variant={state.status === "error" ? "destructive" : "default"}>
+          {state.status === "error" ? (
+            <AlertCircle aria-hidden="true" />
+          ) : (
+            <CheckCircle2 aria-hidden="true" />
+          )}
+          <AlertTitle>
+            {state.status === "error" ? "Could not save" : "Saved"}
+          </AlertTitle>
+          <AlertDescription>{state.message}</AlertDescription>
+        </Alert>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Details</CardTitle>
+          <CardDescription>
+            Public catalog information for this ebook.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="space-y-2">
+            <Label htmlFor="title">Title</Label>
+            <Input
+              id="title"
+              name="title"
+              value={title}
+              onChange={handleTitleChange}
+              required
+              maxLength={200}
+              aria-invalid={Boolean(state.fieldErrors.title)}
+              aria-describedby={
+                state.fieldErrors.title ? "title-error" : undefined
+              }
+            />
+            {state.fieldErrors.title && (
+              <p id="title-error" className="text-xs text-destructive">
+                {state.fieldErrors.title}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="slug">Slug</Label>
+            <Input
+              id="slug"
+              name="slug"
+              value={slug}
+              onChange={handleSlugChange}
+              required
+              maxLength={120}
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-invalid={Boolean(state.fieldErrors.slug)}
+              aria-describedby={
+                state.fieldErrors.slug ? "slug-error" : "slug-hint"
+              }
+            />
+            {state.fieldErrors.slug ? (
+              <p id="slug-error" className="text-xs text-destructive">
+                {state.fieldErrors.slug}
+              </p>
+            ) : (
+              <p id="slug-hint" className="text-xs text-muted-foreground">
+                /ebooks/{slug || "your-ebook"}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="description">Description</Label>
+            <Textarea
+              id="description"
+              name="description"
+              defaultValue={ebook?.description ?? ""}
+              rows={8}
+              maxLength={5000}
+              aria-invalid={Boolean(state.fieldErrors.description)}
+              aria-describedby={
+                state.fieldErrors.description
+                  ? "description-error"
+                  : "description-hint"
+              }
+            />
+            {state.fieldErrors.description ? (
+              <p id="description-error" className="text-xs text-destructive">
+                {state.fieldErrors.description}
+              </p>
+            ) : (
+              <p id="description-hint" className="text-xs text-muted-foreground">
+                Shown on the catalog and ebook detail page.
+              </p>
+            )}
+          </div>
+
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="price_pkr">Price (PKR)</Label>
+              <Input
+                id="price_pkr"
+                name="price_pkr"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={1_000_000}
+                step={1}
+                defaultValue={ebook?.price_pkr ?? 0}
+                required
+                aria-invalid={Boolean(state.fieldErrors.price_pkr)}
+                aria-describedby={
+                  state.fieldErrors.price_pkr
+                    ? "price-error"
+                    : "price-hint"
+                }
+              />
+              {state.fieldErrors.price_pkr ? (
+                <p id="price-error" className="text-xs text-destructive">
+                  {state.fieldErrors.price_pkr}
+                </p>
+              ) : (
+                <p id="price-hint" className="text-xs text-muted-foreground">
+                  Whole rupees only.
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="status">Publication status</Label>
+              <Select
+                id="status"
+                name="status"
+                value={status}
+                onChange={(event) =>
+                  setStatus(event.target.value as EbookStatus)
+                }
+                aria-invalid={Boolean(state.fieldErrors.status)}
+                aria-describedby={
+                  state.fieldErrors.status
+                    ? "status-error"
+                    : "status-hint"
+                }
+              >
+                <option value="draft">Draft</option>
+                <option value="published">Published</option>
+                <option value="archived">Archived</option>
+              </Select>
+              {state.fieldErrors.status ? (
+                <p id="status-error" className="text-xs text-destructive">
+                  {state.fieldErrors.status}
+                </p>
+              ) : (
+                <p id="status-hint" className="text-xs text-muted-foreground">
+                  Only published ebooks appear in the public catalog.
+                </p>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Files</CardTitle>
+          <CardDescription>
+            Uploads go directly to Supabase Storage. The PDF stays private.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-8 lg:grid-cols-2">
+          <UploadField
+            kind="cover"
+            label="Cover image"
+            description="Optional. JPEG, PNG, or WebP up to 5 MB."
+            path={coverPath}
+            onPathChange={setCoverPath}
+          />
+
+          <UploadField
+            kind="pdf"
+            label="Original PDF"
+            description="Required before publishing. PDF up to 50 MB."
+            path={pdfPath}
+            onPathChange={setPdfPath}
+          />
+        </CardContent>
+      </Card>
+
+      {state.fieldErrors.pdf_path && (
+        <p className="text-xs text-destructive">{state.fieldErrors.pdf_path}</p>
+      )}
+
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        <Button
+          type="button"
+          variant="outline"
+          render={<Link href="/admin/ebooks" />}
+        >
+          Cancel
+        </Button>
+        <Button type="submit" disabled={pending}>
+          {pending
+            ? mode === "create"
+              ? "Creating..."
+              : "Saving..."
+            : mode === "create"
+              ? "Create ebook"
+              : "Save changes"}
+        </Button>
+      </div>
+    </form>
+  );
+}

@@ -1,0 +1,168 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import {
+  ChevronRight,
+  FileText,
+  LockKeyhole,
+  ShieldCheck,
+} from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+import { EbookCover } from "@/features/ebooks/components/ebook-cover";
+import { formatPkr } from "@/features/ebooks/format";
+import { getPublishedEbookBySlug } from "@/backend/ebooks/queries";
+import { slugSchema } from "@/backend/ebooks/validation";
+
+type EbookDetailPageProps = {
+  params: Promise<{ slug: string }>;
+};
+
+export async function generateMetadata({
+  params,
+}: EbookDetailPageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const parsedSlug = slugSchema.safeParse(slug);
+
+  if (!parsedSlug.success) {
+    return { title: "Ebook not found" };
+  }
+
+  const ebook = await getPublishedEbookBySlug(parsedSlug.data);
+
+  if (!ebook) {
+    return { title: "Ebook not found" };
+  }
+
+  return {
+    title: ebook.title,
+    description:
+      ebook.description.slice(0, 160) ||
+      `Buy ${ebook.title} from the ebook store.`,
+  };
+}
+
+export default async function EbookDetailPage({
+  params,
+}: EbookDetailPageProps) {
+  const { slug } = await params;
+  const parsedSlug = slugSchema.safeParse(slug);
+
+  if (!parsedSlug.success) {
+    notFound();
+  }
+
+  const ebook = await getPublishedEbookBySlug(parsedSlug.data);
+
+  if (!ebook) {
+    notFound();
+  }
+
+  return (
+    <main id="main-content" className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
+      <nav
+        aria-label="Breadcrumb"
+        className="mb-6 flex items-center gap-1.5 text-sm text-muted-foreground"
+      >
+        <Link
+          href="/ebooks"
+          className="underline-offset-4 transition-colors hover:text-foreground hover:underline"
+        >
+          Ebooks
+        </Link>
+        <ChevronRight className="size-3.5" aria-hidden="true" />
+        <span aria-current="page" className="truncate text-foreground">
+          {ebook.title}
+        </span>
+      </nav>
+
+      <div className="grid gap-10 lg:grid-cols-[minmax(0,340px)_1fr] lg:gap-14">
+        <div className="mx-auto w-full max-w-xs lg:mx-0 lg:max-w-none">
+          <EbookCover
+            coverPath={ebook.cover_path}
+            title={ebook.title}
+            priority
+            sizes="(min-width: 1024px) 340px, 80vw"
+            className="shadow-soft"
+          />
+        </div>
+
+        <div className="space-y-8">
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="secondary">
+                <ShieldCheck aria-hidden="true" />
+                Personalized PDF
+              </Badge>
+              <Badge variant="outline">
+                <LockKeyhole aria-hidden="true" />
+                Private download
+              </Badge>
+            </div>
+
+            <div className="space-y-2">
+              <h1 className="text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
+                {ebook.title}
+              </h1>
+              <p className="text-2xl font-semibold">
+                {formatPkr(ebook.price_pkr)}
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <h2 className="text-sm font-semibold tracking-tight">
+              About this ebook
+            </h2>
+            <p className="whitespace-pre-line text-pretty text-sm leading-6 text-muted-foreground">
+              {ebook.description ||
+                "The author has not added a description for this ebook yet."}
+            </p>
+          </div>
+
+          <Separator />
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Buy this ebook</CardTitle>
+              <CardDescription>
+                Complete checkout to receive a personalized copy with a secure,
+                expiring download link.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <Button
+                size="lg"
+                className="w-full"
+                render={<Link href={`/checkout/${ebook.id}`} />}
+              >
+                Continue to checkout
+              </Button>
+
+              <ul className="space-y-2 text-xs text-muted-foreground">
+                <li className="flex items-start gap-2">
+                  <FileText className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                  Your name and mobile number are printed on every page after
+                  purchase.
+                </li>
+                <li className="flex items-start gap-2">
+                  <LockKeyhole className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                  Files stay private and downloads use short-lived links.
+                </li>
+              </ul>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </main>
+  );
+}

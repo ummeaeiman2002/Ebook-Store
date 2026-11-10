@@ -1,0 +1,89 @@
+export type EbookStatus = "draft" | "published" | "archived";
+
+export type OrderStatus =
+  | "pending_payment"
+  | "paid"
+  | "failed"
+  | "cancelled"
+  | "refunded";
+
+export type PdfStatus = "pending" | "generating" | "ready" | "failed";
+
+export type Ebook = {
+  id: string;
+  title: string;
+  slug: string;
+  description: string;
+  price_pkr: number;
+  cover_path: string | null;
+  pdf_path: string | null;
+  status: EbookStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PublishedEbook = Pick<
+  Ebook,
+  | "id"
+  | "title"
+  | "slug"
+  | "description"
+  | "price_pkr"
+  | "cover_path"
+  | "created_at"
+  | "updated_at"
+>;
+
+export type Buyer = {
+  id: string;
+  name: string;
+  email: string;
+  mobile: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Order = {
+  id: string;
+  order_number: string;
+  ebook_id: string;
+  buyer_id: string;
+  amount_pkr: number;
+  currency: "PKR";
+  status: OrderStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Purchase = {
+  id: string;
+  order_id: string;
+  ebook_id: string;
+  buyer_id: string;
+  pdf_path: string | null;
+  pdf_status: PdfStatus;
+  watermark_acknowledged_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DownloadLink = {
+  id: string;
+  purchase_id: string;
+  token_hash: string;
+  expires_at: string;
+  revoked_at: string | null;
+  created_by: string | null;
+  last_used_at: string | null;
+  created_at: string;
+};
+
+export type AdminAuditLog = {
+  id: string;
+  admin_user_id: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+};

@@ -1,0 +1,372 @@
+import 'server-only';
+
+import { cache } from 'react';
+import { z } from 'zod';
+
+import { logError } from '@/backend/lib/logger';
+import { createSupabaseServerClient } from '@/backend/supabase/server';
+import type {
+  AdminAuditLog,
+  DownloadLink,
+  OrderStatus,
+  PdfStatus,
+} from '@/types/domain';
+import { ADMIN_ORDERS_PAGE_SIZE } from '@/features/orders/constants';
+import { orderStatusSchema } from './validation';
+
+const pageSchema = z.coerce.number().int().min(1).max(100_000);
+
+function parsePage(value: string | number | undefined): number {
+  const parsed = pageSchema.safeParse(value ?? 1);
+  return parsed.success ? parsed.data : 1;
+}
+
+export type PublicOrder = {
+  id: string;
+  order_number: string;
+  amount_pkr: number;
+  currency: 'PKR';
+  status: OrderStatus;
+  created_at: string;
+};
+
+export type PublicOrderEbook = {
+  id: string;
+  title: string;
+  slug: string;
+};
+
+export type PublicOrderBuyer = {
+  name: string;
+  email: string;
+  mobile: string;
+};
+
+export type OrderDelivery = {
+  purchaseId: string | null;
+  pdfStatus: PdfStatus | null;
+  acknowledgedAt: string | null;
+  hasDownloadLink: boolean;
+  hasActiveDownloadLink: boolean;
+};
+
+export type OrderLookupResult =
+  | {
+      status: 'ok';
+      order: PublicOrder;
+      ebook: PublicOrderEbook;
+      buyer: PublicOrderBuyer;
+      delivery: OrderDelivery;
+    }
+  | { status: 'not-found' }
+  | { status: 'unconfigured' }
+  | { status: 'error' };
+
+type PublicOrderRow = {
+  order_id: string;
+  order_number: string;
+  order_status: OrderStatus;
+  amount_pkr: number;
+  currency: string;
+  order_created_at: string;
+  ebook_id: string;
+  ebook_title: string;
+  ebook_slug: string;
+  buyer_name: string;
+  buyer_email: string;
+  buyer_mobile: string;
+  purchase_id: string | null;
+  pdf_status: PdfStatus | null;
+  watermark_acknowledged_at: string | null;
+  has_download_link: boolean;
+  has_active_download_link: boolean;
+};
+
+export const getOrderByNumber = cache(
+  async (orderNumber: string): Promise<OrderLookupResult> => {
+    const normalized = orderNumber.trim().toUpperCase();
+
+    if (!normalized) {
+      return { status: 'not-found' };
+    }
+
+    const supabase = await createSupabaseServerClient();
+
+    if (!supabase) {
+      return { status: 'unconfigured' };
+    }
+
+    const { data, error } = await supabase.rpc('get_public_order', {
+      p_order_number: normalized,
+    });
+
+    if (error) {
+      logError('Public order lookup failed', { code: error.code });
+      return { status: 'error' };
+    }
+
+    const row = ((data ?? []) as PublicOrderRow[])[0];
+
+    if (!row) {
+      return { status: 'not-found' };
+    }
+
+    return {
+      status: 'ok',
+      order: {
+        id: row.order_id,
+        order_number: row.order_number,
+        amount_pkr: row.amount_pkr,
+        currency: 'PKR',
+        status: row.order_status,
+        created_at: row.order_created_at,
+      },
+      ebook: {
+        id: row.ebook_id,
+        title: row.ebook_title,
+        slug: row.ebook_slug,
+      },
+      buyer: {
+        name: row.buyer_name,
+        email: row.buyer_email,
+        mobile: row.buyer_mobile,
+      },
+      delivery: {
+        purchaseId: row.purchase_id,
+        pdfStatus: row.pdf_status,
+        acknowledgedAt: row.watermark_acknowledged_at,
+        hasDownloadLink: row.has_download_link,
+        hasActiveDownloadLink: row.has_active_download_link,
+      },
+    };
+  },
+);
+
+const ADMIN_ORDER_LIST_FIELDS =
+  'id,order_number,amount_pkr,currency,status,created_at,buyer:buyers(name,email),ebook:ebooks(title,slug)';
+
+export type AdminOrderListItem = {
+  id: string;
+  order_number: string;
+  amount_pkr: number;
+  currency: string;
+  status: OrderStatus;
+  created_at: string;
+  buyer: { name: string; email: string } | null;
+  ebook: { title: string; slug: string } | null;
+};
+
+export type AdminOrdersResult =
+  | {
+      status: 'ok';
+      orders: AdminOrderListItem[];
+      total: number;
+      page: number;
+      totalPages: number;
+    }
+  | { status: 'unconfigured' }
+  | { status: 'error' };
+
+export async function getAdminOrders({
+  page: pageInput,
+  status,
+  q,
+}: {
+  page?: string | number;
+  status?: string;
+  q?: string;
+}): Promise<AdminOrdersResult> {
+  const supabase = await createSupabaseServerClient();
+
+  if (!supabase) {
+    return { status: 'unconfigured' };
+  }
+
+  const parsedStatus = orderStatusSchema.safeParse(status);
+  const search = q?.trim().slice(0, 64);
+
+  let countQuery = supabase
+    .from('orders')
+    .select('id', { count: 'exact', head: true });
+
+  if (parsedStatus.success) {
+    countQuery = countQuery.eq('status', parsedStatus.data);
+  }
+
+  if (search) {
+    countQuery = countQuery.ilike('order_number', `%${search}%`);
+  }
+
+  const { count, error: countError } = await countQuery;
+
+  if (countError) {
+    logError('Admin order count failed', { code: countError.code });
+    return { status: 'error' };
+  }
+
+  const total = count ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / ADMIN_ORDERS_PAGE_SIZE));
+  const page = Math.min(parsePage(pageInput), totalPages);
+  const from = (page - 1) * ADMIN_ORDERS_PAGE_SIZE;
+
+  let dataQuery = supabase
+    .from('orders')
+    .select(ADMIN_ORDER_LIST_FIELDS)
+    .order('created_at', { ascending: false })
+    .range(from, from + ADMIN_ORDERS_PAGE_SIZE - 1);
+
+  if (parsedStatus.success) {
+    dataQuery = dataQuery.eq('status', parsedStatus.data);
+  }
+
+  if (search) {
+    dataQuery = dataQuery.ilike('order_number', `%${search}%`);
+  }
+
+  const { data, error } = await dataQuery;
+
+  if (error) {
+    logError('Admin order query failed', { code: error.code });
+    return { status: 'error' };
+  }
+
+  return {
+    status: 'ok',
+    orders: (data ?? []) as unknown as AdminOrderListItem[],
+    total,
+    page,
+    totalPages,
+  };
+}
+
+export type SafeDownloadLink = Omit<DownloadLink, 'token_hash'>;
+
+export type AdminOrderDetail = {
+  order: {
+    id: string;
+    order_number: string;
+    ebook_id: string;
+    buyer_id: string;
+    amount_pkr: number;
+    currency: string;
+    status: OrderStatus;
+    created_at: string;
+    updated_at: string;
+    buyer: {
+      id: string;
+      name: string;
+      email: string;
+      mobile: string;
+      created_at: string;
+    } | null;
+    ebook: {
+      id: string;
+      title: string;
+      slug: string;
+    } | null;
+  };
+  purchase: {
+    id: string;
+    order_id: string;
+    pdf_status: PdfStatus;
+    pdf_path: string | null;
+    watermark_acknowledged_at: string | null;
+    created_at: string;
+    updated_at: string;
+  } | null;
+  links: SafeDownloadLink[];
+  audits: AdminAuditLog[];
+};
+
+export type AdminOrderDetailResult =
+  | { status: 'ok'; detail: AdminOrderDetail }
+  | { status: 'not-found' }
+  | { status: 'unconfigured' }
+  | { status: 'error' };
+
+export async function getAdminOrderDetail(
+  orderId: string,
+): Promise<AdminOrderDetailResult> {
+  const supabase = await createSupabaseServerClient();
+
+  if (!supabase) {
+    return { status: 'unconfigured' };
+  }
+
+  const { data: order, error: orderError } = await supabase
+    .from('orders')
+    .select(
+      'id,order_number,ebook_id,buyer_id,amount_pkr,currency,status,created_at,updated_at,buyer:buyers(id,name,email,mobile,created_at),ebook:ebooks(id,title,slug)',
+    )
+    .eq('id', orderId)
+    .maybeSingle();
+
+  if (orderError) {
+    logError('Admin order detail lookup failed', {
+      code: orderError.code,
+    });
+    return { status: 'error' };
+  }
+
+  if (!order) {
+    return { status: 'not-found' };
+  }
+
+  const { data: purchase, error: purchaseError } = await supabase
+    .from('purchases')
+    .select(
+      'id,order_id,pdf_status,pdf_path,watermark_acknowledged_at,created_at,updated_at',
+    )
+    .eq('order_id', orderId)
+    .maybeSingle();
+
+  if (purchaseError) {
+    logError('Admin purchase lookup failed', {
+      code: purchaseError.code,
+    });
+    return { status: 'error' };
+  }
+
+  let links: SafeDownloadLink[] = [];
+
+  if (purchase) {
+    const { data: linkRows, error: linkError } = await supabase
+      .from('download_links')
+      .select(
+        'id,purchase_id,expires_at,revoked_at,created_by,last_used_at,created_at',
+      )
+      .eq('purchase_id', purchase.id)
+      .order('created_at', { ascending: false });
+
+    if (linkError) {
+      logError('Admin download link lookup failed', {
+        code: linkError.code,
+      });
+    } else {
+      links = (linkRows ?? []) as SafeDownloadLink[];
+    }
+  }
+
+  const entityIds = purchase ? [order.id, purchase.id] : [order.id];
+
+  const { data: auditRows, error: auditError } = await supabase
+    .from('admin_audit_logs')
+    .select('id,admin_user_id,action,entity_type,entity_id,metadata,created_at')
+    .in('entity_id', entityIds)
+    .order('created_at', { ascending: false })
+    .limit(25);
+
+  if (auditError) {
+    logError('Admin audit lookup failed', { code: auditError.code });
+  }
+
+  return {
+    status: 'ok',
+    detail: {
+      order: order as unknown as AdminOrderDetail['order'],
+      purchase: (purchase as unknown as AdminOrderDetail['purchase']) ?? null,
+      links,
+      audits: (auditRows ?? []) as AdminAuditLog[],
+    },
+  };
+}

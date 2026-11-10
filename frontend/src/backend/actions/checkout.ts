@@ -1,0 +1,82 @@
+'use server';
+
+import { headers } from 'next/headers';
+import { z } from 'zod';
+
+import { getClientKey } from '@/backend/http/client-ip';
+import { createOrder } from '@/backend/orders/service';
+import { createOrderSchema } from '@/backend/orders/validation';
+import { rateLimit } from '@/backend/rate-limit/memory';
+import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
+
+export type OrderFormState =
+  | { status: 'idle' }
+  | { status: 'field-error'; fieldErrors: Partial<Record<'ebookId' | 'name' | 'email' | 'mobile', string>> }
+  | { status: 'error'; message: string }
+  | { status: 'success'; orderNumber: string };
+
+function extractFieldErrors(error: z.ZodError): Partial<Record<'ebookId' | 'name' | 'email' | 'mobile', string>> {
+  const fieldErrors: Partial<Record<'ebookId' | 'name' | 'email' | 'mobile', string>> = {};
+  for (const issue of error.issues) {
+    const field = issue.path[0];
+    if (typeof field === 'string' && !fieldErrors[field as keyof typeof fieldErrors]) {
+      fieldErrors[field as keyof typeof fieldErrors] = issue.message;
+    }
+  }
+  return fieldErrors;
+}
+
+export async function createOrderAction(
+  _prevState: OrderFormState,
+  formData: FormData,
+): Promise<OrderFormState> {
+  const raw = {
+    ebookId: formData.get('ebookId'),
+    name: formData.get('name'),
+    email: formData.get('email'),
+    mobile: formData.get('mobile'),
+  };
+
+  const parsed = createOrderSchema.safeParse(raw);
+
+  if (!parsed.success) {
+    return { status: 'field-error', fieldErrors: extractFieldErrors(parsed.error) };
+  }
+
+  const requestHeaders = await headers();
+  const clientKey = getClientKey(requestHeaders);
+  const ipLimit = rateLimit(`order:ip:${clientKey}`, 5, 10 * 60 * 1000);
+  const emailLimit = rateLimit(
+    `order:email:${parsed.data.email.toLowerCase()}`,
+    3,
+    30 * 60 * 1000,
+  );
+
+  if (!ipLimit.ok || !emailLimit.ok) {
+    return {
+      status: 'error',
+      message: 'Too many order attempts. Please try again later.',
+    };
+  }
+
+  const supabase = createSupabaseServiceRoleClient();
+  if (!supabase) {
+    return { status: 'error', message: 'Store is not configured.' };
+  }
+
+  const result = await createOrder(supabase, parsed.data);
+
+  if (result.status === 'not-found') {
+    return { status: 'error', message: 'This ebook is not available.' };
+  }
+
+  if (result.status === 'unpublished') {
+    return { status: 'error', message: 'This ebook is not published yet.' };
+  }
+
+  if (result.status === 'error') {
+    return { status: 'error', message: 'Could not create the order. Please try again.' };
+  }
+
+  return { status: 'success', orderNumber: result.order.order_number };
+}

@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { getHealth } from '@/backend/health/service';
+import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
+
+vi.mock('@/backend/supabase/service-role', () => ({
+  createSupabaseServiceRoleClient: vi.fn(),
+}));
+
+function fakeDbClient(error: { code: string } | null) {
+  return {
+    from() {
+      return {
+        select() {
+          return {
+            limit() {
+              return Promise.resolve({ error });
+            },
+          };
+        },
+      };
+    },
+  };
+}
+
+const originalEnv = { ...process.env };
+
+beforeEach(() => {
+  delete process.env.WHOP_API_KEY;
+  delete process.env.WHOP_COMPANY_ID;
+  delete process.env.NEXT_PUBLIC_APP_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+});
+
+afterEach(() => {
+  for (const key of Object.keys(originalEnv)) {
+    process.env[key] = originalEnv[key];
+  }
+  for (const key of Object.keys(process.env)) {
+    if (!(key in originalEnv)) {
+      delete process.env[key];
+    }
+  }
+  vi.mocked(createSupabaseServiceRoleClient).mockReset();
+});
+
+describe('getHealth', () => {
+  it('reports degraded when Supabase is unconfigured', async () => {
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(null);
+
+    const result = await getHealth();
+
+    expect(result.status).toBe('degraded');
+    expect(result.checks.database).toBe('unconfigured');
+    expect(result.checks.payments).toBe('unconfigured');
+  });
+
+  it('reports degraded when the database is unreachable', async () => {
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(
+      fakeDbClient({ code: 'ECONNREFUSED' }) as never,
+    );
+
+    const result = await getHealth();
+
+    expect(result.status).toBe('degraded');
+    expect(result.checks.database).toBe('unreachable');
+  });
+
+  it('reports degraded when the database works but payments are unconfigured', async () => {
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(
+      fakeDbClient(null) as never,
+    );
+
+    const result = await getHealth();
+
+    expect(result.status).toBe('degraded');
+    expect(result.checks.database).toBe('ok');
+    expect(result.checks.payments).toBe('unconfigured');
+  });
+
+  it('reports ok when the database and payments are configured', async () => {
+    process.env.WHOP_API_KEY = 'whop-key';
+    process.env.WHOP_COMPANY_ID = 'whop-company';
+    process.env.NEXT_PUBLIC_APP_URL = 'https://example.com';
+
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(
+      fakeDbClient(null) as never,
+    );
+
+    const result = await getHealth();
+
+    expect(result.status).toBe('ok');
+    expect(result.checks.database).toBe('ok');
+    expect(result.checks.payments).toBe('configured');
+    expect(typeof result.checkedAt).toBe('string');
+  });
+});

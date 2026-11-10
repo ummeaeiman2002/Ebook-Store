@@ -1,0 +1,136 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { ChevronRight, ShieldCheck } from 'lucide-react';
+
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { CheckoutForm } from '@/components/checkout/checkout-form';
+import { EbookCover } from '@/features/ebooks/components/ebook-cover';
+import { formatPkr } from '@/features/ebooks/format';
+import { createSupabaseServerClient } from '@/backend/supabase/server';
+import { logError } from '@/backend/lib/logger';
+
+type CheckoutPageProps = {
+  params: Promise<{ ebookId: string }>;
+};
+
+export const metadata: Metadata = {
+  title: 'Checkout',
+  description: 'Complete your order.',
+  robots: { index: false, follow: false },
+};
+
+export default async function CheckoutPage({ params }: CheckoutPageProps) {
+  const { ebookId } = await params;
+  const supabase = await createSupabaseServerClient();
+
+  if (!supabase) {
+    return (
+      <main id="main-content" className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>Checkout unavailable</CardTitle>
+            <CardDescription>Set Supabase environment variables to enable checkout.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button render={<Link href="/ebooks" />}>Back to catalog</Button>
+          </CardContent>
+        </Card>
+      </main>
+    );
+  }
+
+  const { data: ebook, error } = await supabase
+    .from('ebooks')
+    .select('id,title,slug,description,price_pkr,cover_path,status')
+    .eq('id', ebookId)
+    .maybeSingle();
+
+  if (error) {
+    logError('Checkout ebook lookup failed', { code: error.code });
+    return (
+      <main id="main-content" className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>Checkout unavailable</CardTitle>
+            <CardDescription>We could not load this ebook right now.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button render={<Link href="/ebooks" />}>Back to catalog</Button>
+          </CardContent>
+        </Card>
+      </main>
+    );
+  }
+
+  if (!ebook || ebook.status !== 'published') {
+    notFound();
+  }
+
+  return (
+    <main id="main-content" className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6">
+      <nav aria-label="Breadcrumb" className="mb-6 flex items-center gap-1.5 text-sm text-muted-foreground">
+        <Link href="/ebooks" className="underline-offset-4 transition-colors hover:text-foreground hover:underline">
+          Ebooks
+        </Link>
+        <ChevronRight className="size-3.5" aria-hidden="true" />
+        <Link href={`/ebooks/${ebook.slug}`} className="underline-offset-4 transition-colors hover:text-foreground hover:underline">
+          {ebook.title}
+        </Link>
+        <ChevronRight className="size-3.5" aria-hidden="true" />
+        <span aria-current="page" className="truncate text-foreground">
+          Checkout
+        </span>
+      </nav>
+
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)] lg:items-start">
+        <Card>
+          <CardHeader>
+            <CardTitle>Your details</CardTitle>
+            <CardDescription>
+              Enter your details to create an order. We need them to prepare your personalized copy after payment confirmation.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <CheckoutForm ebookId={ebook.id} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Order summary</CardTitle>
+            <CardDescription>Review the ebook before creating your order.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex gap-4">
+              <div className="w-28 shrink-0">
+                <EbookCover coverPath={ebook.cover_path} title={ebook.title} sizes="112px" className="shadow-soft" />
+              </div>
+              <div className="space-y-1">
+                <p className="font-medium">{ebook.title}</p>
+                <p className="text-sm text-muted-foreground">{formatPkr(ebook.price_pkr)}</p>
+                <Badge variant="secondary" className="mt-2">
+                  <ShieldCheck aria-hidden="true" />
+                  Personalized PDF
+                </Badge>
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Payment is handled securely by Whop. Your order stays pending
+              until Whop confirms payment with a signed server notification.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    </main>
+  );
+}
+

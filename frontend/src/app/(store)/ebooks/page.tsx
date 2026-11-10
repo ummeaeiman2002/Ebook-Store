@@ -1,0 +1,124 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { AlertCircle, BookOpen, ShieldCheck } from "lucide-react";
+
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { CatalogPagination } from "@/features/ebooks/components/catalog-pagination";
+import { EbookCard } from "@/features/ebooks/components/ebook-card";
+import { getPublishedEbooks } from "@/backend/ebooks/queries";
+
+export const metadata: Metadata = {
+  title: "Ebooks",
+  description: "Browse the published ebook catalog.",
+};
+
+type EbooksPageProps = {
+  searchParams: Promise<{ page?: string }>;
+};
+
+export default async function EbooksPage({ searchParams }: EbooksPageProps) {
+  const params = await searchParams;
+  const result = await getPublishedEbooks(params.page);
+
+  return (
+    <main id="main-content" className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="max-w-2xl space-y-2">
+          <h1 className="text-3xl font-semibold tracking-tight">Ebooks</h1>
+          <p className="text-sm text-muted-foreground">
+            Browse the catalog. Only published ebooks appear here.
+          </p>
+        </div>
+        {result.status === "ok" && result.total > 0 && (
+          <Badge variant="secondary">
+            {result.total} {result.total === 1 ? "ebook" : "ebooks"}
+          </Badge>
+        )}
+      </div>
+
+      {result.status === "error" && (
+        <Alert variant="destructive" className="mt-8">
+          <AlertCircle aria-hidden="true" />
+          <AlertTitle>Catalog unavailable</AlertTitle>
+          <AlertDescription>
+            We could not load the catalog right now. Please try again shortly.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {result.status === "unconfigured" && (
+        <Card className="mt-8">
+          <CardHeader>
+            <span className="mb-2 flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+              <BookOpen className="size-5" aria-hidden="true" />
+            </span>
+            <CardTitle>The catalog is being set up</CardTitle>
+            <CardDescription>
+              Published ebooks will appear here once the store is connected.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button variant="outline" render={<Link href="/" />}>
+              Back to home
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {result.status === "ok" && result.total === 0 && (
+        <Card className="mt-8">
+          <CardHeader>
+            <span className="mb-2 flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+              <BookOpen className="size-5" aria-hidden="true" />
+            </span>
+            <CardTitle>No ebooks published yet</CardTitle>
+            <CardDescription>
+              The catalog will appear here once the store owner publishes the
+              first ebook.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <Button variant="outline" render={<Link href="/" />}>
+              Back to home
+            </Button>
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <ShieldCheck className="size-3.5" aria-hidden="true" />
+              Catalog data is loaded from the server.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {result.status === "ok" && result.total > 0 && (
+        <>
+          <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {result.ebooks.map((ebook, index) => (
+              <EbookCard
+                key={ebook.id}
+                ebook={ebook}
+                priority={index < 3}
+              />
+            ))}
+          </div>
+
+          <div className="mt-10">
+            <CatalogPagination
+              page={result.page}
+              totalPages={result.totalPages}
+              basePath="/ebooks"
+            />
+          </div>
+        </>
+      )}
+    </main>
+  );
+}

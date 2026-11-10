@@ -1,0 +1,276 @@
+import { NextResponse } from 'next/server';
+
+import { recordAdminAudit } from '@/backend/audit/service';
+import {
+  issueDownloadLink,
+  revokeActiveDownloadLinks,
+} from '@/backend/downloads/service';
+import { reissueDownloadSchema } from '@/backend/downloads/validation';
+import { logError } from '@/backend/lib/logger';
+import { generatePersonalizedPdf } from '@/backend/pdf-generation/service';
+import { checkAdminApi } from '@/backend/auth/admin';
+import { rateLimit } from '@/backend/rate-limit/memory';
+import { createSupabaseServerClient } from '@/backend/supabase/server';
+import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
+
+function getAppOrigin(request: Request): string {
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
+
+  if (configured) {
+    try {
+      return new URL(configured).origin;
+    } catch {
+      // Fall back to the request origin.
+    }
+  }
+
+  return new URL(request.url).origin;
+}
+
+export async function POST(request: Request) {
+  const auth = await checkAdminApi();
+
+  if (!auth.ok) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: auth.status });
+  }
+
+  const limit = rateLimit(`admin:reissue:${auth.user.id}`, 20, 60_000);
+
+  if (!limit.ok) {
+    return NextResponse.json(
+      { error: 'Too many reissue attempts. Please wait and try again.' },
+      {
+        status: 429,
+        headers: {
+          'Cache-Control': 'no-store',
+          'Retry-After': String(Math.ceil(limit.retryAfterMs / 1000)),
+        },
+      },
+    );
+  }
+
+  let body: unknown;
+
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: 'Invalid request.' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
+  const parsed = reissueDownloadSchema.safeParse(body);
+
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: 'Invalid request.' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const serviceClient = createSupabaseServiceRoleClient();
+
+  if (!supabase || !serviceClient) {
+    return NextResponse.json(
+      { error: 'Downloads are not configured.' },
+      { status: 503 },
+    );
+  }
+
+  const { purchaseId } = parsed.data;
+
+  const { data: purchase, error: purchaseError } = await serviceClient
+    .from('purchases')
+    .select(
+      'id,order_id,buyer_id,ebook_id,pdf_path,pdf_status,watermark_acknowledged_at',
+    )
+    .eq('id', purchaseId)
+    .maybeSingle();
+
+  if (purchaseError) {
+    logError('Admin reissue: purchase lookup failed', {
+      code: purchaseError.code,
+    });
+    return NextResponse.json(
+      { error: 'Could not load purchase.' },
+      { status: 500 },
+    );
+  }
+
+  if (!purchase) {
+    return NextResponse.json({ error: 'Purchase not found.' }, { status: 404 });
+  }
+
+  const [
+    { data: order, error: orderError },
+    { data: buyer, error: buyerError },
+    { data: ebook, error: ebookError },
+  ] = await Promise.all([
+    serviceClient
+      .from('orders')
+      .select('status')
+      .eq('id', purchase.order_id)
+      .maybeSingle(),
+    serviceClient
+      .from('buyers')
+      .select('name,mobile')
+      .eq('id', purchase.buyer_id)
+      .maybeSingle(),
+    serviceClient
+      .from('ebooks')
+      .select('pdf_path')
+      .eq('id', purchase.ebook_id)
+      .maybeSingle(),
+  ]);
+
+  if (orderError || buyerError || ebookError) {
+    logError('Admin reissue: related record lookup failed', {
+      order: orderError?.code,
+      buyer: buyerError?.code,
+      ebook: ebookError?.code,
+    });
+    return NextResponse.json(
+      { error: 'Could not load purchase details.' },
+      { status: 500 },
+    );
+  }
+
+  if (!order || !buyer || !ebook) {
+    return NextResponse.json(
+      { error: 'Purchase details are incomplete.' },
+      { status: 404 },
+    );
+  }
+
+  if (order.status !== 'paid') {
+    return NextResponse.json(
+      { error: 'Purchase is not confirmed. Download links are locked.' },
+      { status: 403 },
+    );
+  }
+
+  if (!purchase.watermark_acknowledged_at) {
+    return NextResponse.json(
+      {
+        error:
+          'The buyer has not acknowledged the watermark notice yet. Wait for acknowledgement before issuing a link.',
+      },
+      { status: 409 },
+    );
+  }
+
+  let pdfGenerated = false;
+
+  if (purchase.pdf_status !== 'ready' || !purchase.pdf_path) {
+    if (!ebook.pdf_path) {
+      return NextResponse.json(
+        { error: 'This ebook file is not available.' },
+        { status: 422 },
+      );
+    }
+
+    await serviceClient
+      .from('purchases')
+      .update({ pdf_status: 'generating' })
+      .eq('id', purchase.id);
+
+    const generated = await generatePersonalizedPdf({
+      supabase: serviceClient,
+      purchaseId: purchase.id,
+      ebookId: purchase.ebook_id,
+      buyerName: buyer.name,
+      buyerMobile: buyer.mobile,
+      sourcePdfPath: ebook.pdf_path,
+    });
+
+    if (generated.status !== 'ok') {
+      await serviceClient
+        .from('purchases')
+        .update({ pdf_status: 'failed' })
+        .eq('id', purchase.id);
+
+      return NextResponse.json(
+        {
+          error:
+            generated.status === 'missing-source'
+              ? 'This ebook file is not available.'
+              : 'Could not prepare the personalized PDF.',
+        },
+        { status: 500 },
+      );
+    }
+
+    const { error: readyError } = await serviceClient
+      .from('purchases')
+      .update({ pdf_path: generated.path, pdf_status: 'ready' })
+      .eq('id', purchase.id);
+
+    if (readyError) {
+      logError('Admin reissue: purchase update failed', {
+        code: readyError.code,
+      });
+      return NextResponse.json(
+        { error: 'Could not prepare the personalized PDF.' },
+        { status: 500 },
+      );
+    }
+
+    pdfGenerated = true;
+  }
+
+  const revoked = await revokeActiveDownloadLinks(serviceClient, purchase.id);
+
+  if (!revoked.ok) {
+    return NextResponse.json(
+      { error: 'Could not revoke the previous link.' },
+      { status: 500 },
+    );
+  }
+
+  const issued = await issueDownloadLink(serviceClient, {
+    purchaseId: purchase.id,
+    createdBy: auth.user.id,
+  });
+
+  if (issued.status !== 'ok') {
+    return NextResponse.json(
+      { error: 'Could not issue a new download link.' },
+      { status: 500 },
+    );
+  }
+
+  const audit = await recordAdminAudit({
+    client: supabase,
+    serviceClient,
+    adminUserId: auth.user.id,
+    action: 'download_link.reissued',
+    entityType: 'purchase',
+    entityId: purchase.id,
+    metadata: {
+      orderId: purchase.order_id,
+      ebookId: purchase.ebook_id,
+      pdfGenerated,
+      expiresAt: issued.expiresAt,
+    },
+  });
+
+  if (!audit.ok) {
+    return NextResponse.json(
+      {
+        error:
+          'A new link was issued, but the audit record could not be saved. Do not retry; check the audit log and reissue again only if needed.',
+      },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
+  return NextResponse.json(
+    {
+      url: `${getAppOrigin(request)}/api/downloads/${issued.token}`,
+      expiresAt: issued.expiresAt,
+    },
+    { headers: { 'Cache-Control': 'no-store' } },
+  );
+}

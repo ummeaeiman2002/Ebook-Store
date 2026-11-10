@@ -1,0 +1,8 @@
+-- Phase 2 seed placeholder.
+--
+-- Admin accounts are not seeded from SQL. Bootstrap the first admin:
+--   1. Create a user in Supabase Dashboard > Authentication > Users.
+--   2. Insert their id into public.admin_users:
+--        insert into public.admin_users (user_id) values ('<auth-user-uuid>');
+--
+-- Ebook records are added through the admin UI once catalog management ships.

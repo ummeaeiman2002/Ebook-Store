@@ -1,0 +1,79 @@
+import { inflateSync } from 'node:zlib';
+
+import {
+  PDFArray,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+  StandardFonts,
+} from 'pdf-lib';
+import { describe, expect, it } from 'vitest';
+
+import { WATERMARK_WARNING } from '@/backend/pdf-generation/constants';
+import { applyWatermark } from '@/backend/pdf-generation/watermark';
+
+function readPageContent(pdfDoc: PDFDocument, pageIndex: number): string {
+  const contents = pdfDoc.getPage(pageIndex).node.Contents();
+
+  if (!contents) {
+    return '';
+  }
+
+  const refs = contents instanceof PDFArray ? contents.asArray() : [contents];
+
+  const raw = refs
+    .map((ref) => {
+      const stream = pdfDoc.context.lookup(ref);
+
+      if (!(stream instanceof PDFRawStream)) {
+        return '';
+      }
+
+      const filter = stream.dict.get(PDFName.of('Filter'));
+      const bytes = Buffer.from(stream.contents);
+
+      if (filter?.toString() === '/FlateDecode') {
+        return inflateSync(bytes).toString('latin1');
+      }
+
+      return bytes.toString('latin1');
+    })
+    .join('\n');
+
+  return raw.replace(
+    /<([0-9a-fA-F]+)>\s*Tj/g,
+    (_, hex: string) => Buffer.from(hex, 'hex').toString('latin1'),
+  );
+}
+
+async function createTwoPagePdf(): Promise<Uint8Array> {
+  const pdfDoc = await PDFDocument.create();
+  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  for (const label of ['Page one', 'Page two']) {
+    const page = pdfDoc.addPage([400, 600]);
+    page.drawText(label, { x: 40, y: 540, size: 18, font });
+  }
+
+  return pdfDoc.save();
+}
+
+describe('PDF watermarking', () => {
+  it('applies the buyer watermark and warning to every page', async () => {
+    const source = await createTwoPagePdf();
+    const watermarkText = 'Test Buyer | 03001234567';
+
+    const output = await applyWatermark(source, watermarkText);
+    const result = await PDFDocument.load(output);
+
+    expect(output.byteLength).toBeGreaterThan(source.byteLength);
+    expect(result.getPageCount()).toBe(2);
+
+    for (let index = 0; index < result.getPageCount(); index += 1) {
+      const content = readPageContent(result, index);
+
+      expect(content).toContain(watermarkText);
+      expect(content).toContain(WATERMARK_WARNING);
+    }
+  });
+});

@@ -1,0 +1,15 @@
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor junk
+*.swp
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Local env files are never committed (see frontend/.gitignore too)
+.env
+.env.*
+!.env.example

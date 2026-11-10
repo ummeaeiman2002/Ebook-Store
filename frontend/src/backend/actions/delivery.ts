@@ -1,0 +1,121 @@
+'use server';
+
+import { headers } from 'next/headers';
+
+import { getClientKey } from '@/backend/http/client-ip';
+import { prepareBuyerDelivery } from '@/backend/orders/fulfillment';
+import { getOrderByNumber } from '@/backend/orders/queries';
+import { acknowledgeDeliverySchema } from '@/backend/orders/validation';
+import { rateLimit } from '@/backend/rate-limit/memory';
+import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
+
+export type DeliveryActionState =
+  | { status: 'idle' }
+  | { status: 'error'; message: string }
+  | { status: 'link-issued'; message: string }
+  | { status: 'success'; downloadUrl: string; expiresAt: string };
+
+export async function prepareDeliveryAction(
+  _prevState: DeliveryActionState,
+  formData: FormData,
+): Promise<DeliveryActionState> {
+  const parsed = acknowledgeDeliverySchema.safeParse({
+    orderNumber: formData.get('orderNumber'),
+    acknowledged: formData.get('acknowledged'),
+  });
+
+  if (!parsed.success) {
+    return {
+      status: 'error',
+      message:
+        parsed.error.issues[0]?.message ??
+        'Check the form and try again.',
+    };
+  }
+
+  const orderNumber = parsed.data.orderNumber.toUpperCase();
+  const requestHeaders = await headers();
+  const clientKey = getClientKey(requestHeaders);
+
+  const ipLimit = rateLimit(`delivery:ip:${clientKey}`, 10, 10 * 60 * 1000);
+  if (!ipLimit.ok) {
+    return {
+      status: 'error',
+      message: 'Too many attempts. Please try again in a few minutes.',
+    };
+  }
+
+  const orderLimit = rateLimit(
+    `delivery:order:${orderNumber}`,
+    5,
+    10 * 60 * 1000,
+  );
+  if (!orderLimit.ok) {
+    return {
+      status: 'error',
+      message: 'Too many attempts for this order. Please try again later.',
+    };
+  }
+
+  const lookup = await getOrderByNumber(orderNumber);
+
+  if (lookup.status === 'unconfigured') {
+    return { status: 'error', message: 'The store is not configured.' };
+  }
+
+  if (lookup.status !== 'ok') {
+    return {
+      status: 'error',
+      message: 'We could not find this order. Check the order number and try again.',
+    };
+  }
+
+  if (lookup.order.status !== 'paid') {
+    return {
+      status: 'error',
+      message: 'Payment has not been confirmed for this order yet.',
+    };
+  }
+
+  const supabase = createSupabaseServiceRoleClient();
+
+  if (!supabase) {
+    return {
+      status: 'error',
+      message: 'Download preparation is not configured.',
+    };
+  }
+
+  const result = await prepareBuyerDelivery(supabase, lookup.order.id);
+
+  switch (result.status) {
+    case 'ok':
+      return {
+        status: 'success',
+        downloadUrl: `/api/downloads/${result.token}`,
+        expiresAt: result.expiresAt,
+      };
+    case 'link-already-issued':
+      return {
+        status: 'link-issued',
+        message:
+          'A download link has already been issued for this order. If it has expired, contact the store owner to request a new one.',
+      };
+    case 'not-paid':
+      return {
+        status: 'error',
+        message: 'Payment has not been confirmed for this order yet.',
+      };
+    case 'missing-source':
+      return {
+        status: 'error',
+        message:
+          'This ebook file is not available right now. Please contact the store owner.',
+      };
+    default:
+      return {
+        status: 'error',
+        message: 'We could not prepare your copy right now. Please try again.',
+      };
+  }
+}

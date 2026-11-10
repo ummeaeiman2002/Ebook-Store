@@ -1,0 +1,234 @@
+import 'server-only';
+
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+import { buyerInputSchema } from '@/backend/buyers/validation';
+import { issueDownloadLink } from '@/backend/downloads/service';
+import { logError } from '@/backend/lib/logger';
+import { generatePersonalizedPdf } from '@/backend/pdf-generation/service';
+import type { PdfStatus } from '@/types/domain';
+
+type PurchaseRow = {
+  id: string;
+  order_id: string;
+  ebook_id: string;
+  buyer_id: string;
+  pdf_path: string | null;
+  pdf_status: PdfStatus;
+  watermark_acknowledged_at: string | null;
+  download_issued_at: string | null;
+};
+
+export type PrepareDeliveryResult =
+  | { status: 'ok'; token: string; expiresAt: string }
+  | { status: 'not-paid' }
+  | { status: 'not-found' }
+  | { status: 'link-already-issued' }
+  | { status: 'missing-source' }
+  | { status: 'error' };
+
+const PURCHASE_FIELDS =
+  'id,order_id,ebook_id,buyer_id,pdf_path,pdf_status,watermark_acknowledged_at,download_issued_at';
+
+async function loadPurchase(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<PurchaseRow | null> {
+  const { data, error } = await supabase
+    .from('purchases')
+    .select(PURCHASE_FIELDS)
+    .eq('order_id', orderId)
+    .maybeSingle();
+
+  if (error) {
+    logError('Delivery: purchase lookup failed', { code: error.code });
+    return null;
+  }
+
+  return (data as PurchaseRow | null) ?? null;
+}
+
+export async function prepareBuyerDelivery(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<PrepareDeliveryResult> {
+  const { data: order, error: orderError } = await supabase
+    .from('orders')
+    .select('id,status,ebook_id,buyer_id')
+    .eq('id', orderId)
+    .maybeSingle();
+
+  if (orderError) {
+    logError('Delivery: order lookup failed', { code: orderError.code });
+    return { status: 'error' };
+  }
+
+  if (!order) {
+    return { status: 'not-found' };
+  }
+
+  if (order.status !== 'paid') {
+    return { status: 'not-paid' };
+  }
+
+  const [{ data: buyer, error: buyerError }, { data: ebook, error: ebookError }] =
+    await Promise.all([
+      supabase
+        .from('buyers')
+        .select('name,email,mobile')
+        .eq('id', order.buyer_id)
+        .maybeSingle(),
+      supabase
+        .from('ebooks')
+        .select('pdf_path')
+        .eq('id', order.ebook_id)
+        .maybeSingle(),
+    ]);
+
+  if (buyerError || ebookError) {
+    logError('Delivery: related record lookup failed', {
+      buyer: buyerError?.code,
+      ebook: ebookError?.code,
+    });
+    return { status: 'error' };
+  }
+
+  if (!buyer || !ebook) {
+    return { status: 'error' };
+  }
+
+  const parsedBuyer = buyerInputSchema.safeParse({
+    name: buyer.name,
+    email: buyer.email,
+    mobile: buyer.mobile,
+  });
+
+  if (!parsedBuyer.success) {
+    logError('Delivery: buyer details failed validation');
+    return { status: 'error' };
+  }
+
+  let purchase = await loadPurchase(supabase, order.id);
+
+  if (!purchase) {
+    const acknowledgedAt = new Date().toISOString();
+    const { data: created, error: createError } = await supabase
+      .from('purchases')
+      .insert({
+        order_id: order.id,
+        ebook_id: order.ebook_id,
+        buyer_id: order.buyer_id,
+        pdf_status: 'pending',
+        watermark_acknowledged_at: acknowledgedAt,
+      })
+      .select(PURCHASE_FIELDS)
+      .single();
+
+    if (createError) {
+      if (createError.code !== '23505') {
+        logError('Delivery: purchase create failed', {
+          code: createError.code,
+        });
+        return { status: 'error' };
+      }
+
+      purchase = await loadPurchase(supabase, order.id);
+    } else {
+      purchase = created as PurchaseRow;
+    }
+  }
+
+  if (!purchase) {
+    return { status: 'error' };
+  }
+
+  if (!purchase.watermark_acknowledged_at) {
+    const { error: acknowledgeError } = await supabase
+      .from('purchases')
+      .update({ watermark_acknowledged_at: new Date().toISOString() })
+      .eq('id', purchase.id);
+
+    if (acknowledgeError) {
+      logError('Delivery: acknowledgement update failed', {
+        code: acknowledgeError.code,
+      });
+      return { status: 'error' };
+    }
+  }
+
+  if (purchase.pdf_status !== 'ready' || !purchase.pdf_path) {
+    if (!ebook.pdf_path) {
+      return { status: 'missing-source' };
+    }
+
+    await supabase
+      .from('purchases')
+      .update({ pdf_status: 'generating' })
+      .eq('id', purchase.id);
+
+    const generated = await generatePersonalizedPdf({
+      supabase,
+      purchaseId: purchase.id,
+      ebookId: order.ebook_id,
+      buyerName: parsedBuyer.data.name,
+      buyerMobile: parsedBuyer.data.mobile,
+      sourcePdfPath: ebook.pdf_path,
+    });
+
+    if (generated.status === 'missing-source') {
+      await supabase
+        .from('purchases')
+        .update({ pdf_status: 'failed' })
+        .eq('id', purchase.id);
+      return { status: 'missing-source' };
+    }
+
+    if (generated.status !== 'ok') {
+      await supabase
+        .from('purchases')
+        .update({ pdf_status: 'failed' })
+        .eq('id', purchase.id);
+      return { status: 'error' };
+    }
+
+    const { error: readyError } = await supabase
+      .from('purchases')
+      .update({ pdf_path: generated.path, pdf_status: 'ready' })
+      .eq('id', purchase.id);
+
+    if (readyError) {
+      logError('Delivery: purchase ready update failed', {
+        code: readyError.code,
+      });
+      return { status: 'error' };
+    }
+
+    purchase = {
+      ...purchase,
+      pdf_path: generated.path,
+      pdf_status: 'ready',
+    };
+  }
+
+  // Buyer self-service issuance is allowed only once per purchase. The
+  // download_issued_at flag survives retention cleanup of expired link
+  // rows, so expired links can never be self-renewed (constitution §6).
+  if (purchase.download_issued_at) {
+    return { status: 'link-already-issued' };
+  }
+
+  const issued = await issueDownloadLink(supabase, {
+    purchaseId: purchase.id,
+    createdBy: null,
+  });
+
+  if (issued.status !== 'ok') {
+    return { status: 'error' };
+  }
+
+  return {
+    status: 'ok',
+    token: issued.token,
+    expiresAt: issued.expiresAt,
+  };
+}
