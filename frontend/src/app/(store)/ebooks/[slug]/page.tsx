@@ -23,7 +23,7 @@ import { formatStorePrice } from "@/features/ebooks/format";
 import { resolveEbookPrice } from "@/features/ebooks/price";
 import { getPublishedEbookBySlug } from "@/backend/ebooks/queries";
 import { resolveStoreCurrency } from "@/backend/currency/resolver";
-import { buildApproxLocalNote } from "@/backend/currency/display";
+import { buildLocalPriceDisplay } from "@/backend/currency/display";
 import { slugSchema } from "@/backend/ebooks/validation";
 
 type EbookDetailPageProps = {
@@ -74,9 +74,9 @@ export default async function EbookDetailPage({
   }
 
   const price = resolveEbookPrice(ebook, currency);
-  const approxNote =
+  const localPrice =
     price.currency === "USD"
-      ? await buildApproxLocalNote(price.amount, country)
+      ? await buildLocalPriceDisplay(price.amount, country)
       : null;
   const pkrOnly = price.currency === "PKR" && currency === "USD";
 
@@ -128,10 +128,14 @@ export default async function EbookDetailPage({
               </h1>
               <div className="space-y-1">
                 <p className="text-2xl font-semibold">
-                  {formatStorePrice(price.currency, price.amount)}
+                  {price.currency === "USD" && localPrice
+                    ? localPrice.primary
+                    : formatStorePrice(price.currency, price.amount)}
                 </p>
-                {price.currency === "USD" && approxNote ? (
-                  <p className="text-sm text-muted-foreground">{approxNote}</p>
+                {price.currency === "USD" && localPrice ? (
+                  <p className="text-sm text-muted-foreground">
+                    {localPrice.note}
+                  </p>
                 ) : null}
                 {pkrOnly ? (
                   <p className="text-sm text-muted-foreground">

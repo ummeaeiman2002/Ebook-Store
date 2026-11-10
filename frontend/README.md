@@ -118,10 +118,13 @@ The store charges Pakistani buyers in PKR and international buyers in USD.
   the browser never sends amounts or currency.
 - Whop checkout and webhook reconciliation use the order's stored currency,
   including refunds. International amounts are always charged in USD.
-- For display only, USD prices can show an approximate local-currency note
-  (e.g. "≈ AED 18 (approx.)") for common countries, converted from live
-  rates (open.er-api.com, cached ~12h in memory) with a static fallback
-  table. Charging never uses these rates.
+- For display only, international buyers in mapped countries see the price
+  in their local currency as the primary price (e.g. "£3.98" for the UK or
+  "AED 18" for the UAE), converted from live rates (open.er-api.com, cached
+  ~12h in memory) with a static fallback table. The exact USD charge is
+  always shown underneath, e.g. "Charged in USD ($5.00)", and buyers in
+  unmapped countries (including the US) see the plain USD price. Charging
+  never uses these rates — international orders always charge in USD.
 
 ## Whop payments
 

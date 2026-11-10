@@ -4,8 +4,8 @@ import { convertUsdCents } from './rates';
 
 /**
  * Mapping of common buyer countries to their local currency for the
- * approximate display next to USD prices. Unlisted countries show no
- * approximation. This is display-only; charging always stays in USD.
+ * approximate local-currency price display. Unlisted countries show the
+ * USD price directly. This is display-only; charging always stays in USD.
  */
 const COUNTRY_CURRENCIES: Readonly<Record<string, string>> = {
   AE: 'AED',
@@ -70,13 +70,22 @@ function formatLocalAmount(
 }
 
 /**
- * Builds the "≈ <local amount> (approx.)" note shown next to USD prices.
+ * Display price for an international buyer: the approximate amount in their
+ * local currency as the primary price plus the exact USD charge as a note.
  * Returns null when the country is unknown, already USD, or has no rate.
+ * Display-only; charging always stays in USD.
  */
-export async function buildApproxLocalNote(
+export interface LocalPriceDisplay {
+  /** Formatted local-currency price, e.g. "£3.94". */
+  primary: string;
+  /** Exact charge clarification, e.g. "Charged in USD ($5.00)". */
+  note: string;
+}
+
+export async function buildLocalPriceDisplay(
   usdCents: number,
   country: string | null,
-): Promise<string | null> {
+): Promise<LocalPriceDisplay | null> {
   const code = localCurrencyForCountry(country);
 
   if (!code || code === 'USD') {
@@ -89,5 +98,8 @@ export async function buildApproxLocalNote(
     return null;
   }
 
-  return `≈ ${formatLocalAmount(code, localAmount, localAmount >= 20)} (approx.)`;
+  return {
+    primary: formatLocalAmount(code, localAmount, localAmount >= 20),
+    note: `Charged in USD (${formatLocalAmount('USD', usdCents / 100, false)})`,
+  };
 }

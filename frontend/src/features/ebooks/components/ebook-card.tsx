@@ -14,18 +14,28 @@ import { EbookCover } from "./ebook-cover";
 import { formatStorePrice } from "../format";
 import { resolveEbookPrice } from "../price";
 
+type LocalPriceDisplay = {
+  /** e.g. "£3.94" */
+  primary: string;
+  /** e.g. "Charged in USD ($5.00)" */
+  note: string;
+};
+
 type EbookCardProps = {
   ebook: PublishedEbook;
   currency: StoreCurrency;
-  /** e.g. "≈ AED 18 (approx.)" shown next to USD prices. */
-  approxNote?: string | null;
+  /**
+   * Local-currency display for international buyers. When set, the local
+   * price is shown as the primary price with the exact USD charge as a note.
+   */
+  localPrice?: LocalPriceDisplay | null;
   priority?: boolean;
 };
 
 export function EbookCard({
   ebook,
   currency,
-  approxNote,
+  localPrice,
   priority = false,
 }: EbookCardProps) {
   const price = resolveEbookPrice(ebook, currency);
@@ -61,10 +71,14 @@ export function EbookCard({
       <CardContent className="mt-auto flex items-center justify-between gap-3">
         <span className="flex flex-col">
           <span className="text-base font-semibold">
-            {formatStorePrice(price.currency, price.amount)}
+            {price.currency === "USD" && localPrice
+              ? localPrice.primary
+              : formatStorePrice(price.currency, price.amount)}
           </span>
-          {price.currency === "USD" && approxNote ? (
-            <span className="text-xs text-muted-foreground">{approxNote}</span>
+          {price.currency === "USD" && localPrice ? (
+            <span className="text-xs text-muted-foreground">
+              {localPrice.note}
+            </span>
           ) : null}
           {price.currency === "PKR" && currency === "USD" ? (
             <span className="text-xs text-muted-foreground">PKR only</span>

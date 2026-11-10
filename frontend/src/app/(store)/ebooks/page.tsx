@@ -16,7 +16,7 @@ import { CatalogPagination } from "@/features/ebooks/components/catalog-paginati
 import { EbookCard } from "@/features/ebooks/components/ebook-card";
 import { getPublishedEbooks } from "@/backend/ebooks/queries";
 import { resolveStoreCurrency } from "@/backend/currency/resolver";
-import { buildApproxLocalNote } from "@/backend/currency/display";
+import { buildLocalPriceDisplay } from "@/backend/currency/display";
 
 export const metadata: Metadata = {
   title: "Ebooks",
@@ -39,9 +39,9 @@ export default async function EbooksPage({ searchParams }: EbooksPageProps) {
       ? await Promise.all(
           result.ebooks.map(async (ebook) => ({
             ebook,
-            approxNote:
+            localPrice:
               currency === "USD" && ebook.price_usd_cents !== null
-                ? await buildApproxLocalNote(ebook.price_usd_cents, country)
+                ? await buildLocalPriceDisplay(ebook.price_usd_cents, country)
                 : null,
           })),
         )
@@ -119,12 +119,12 @@ export default async function EbooksPage({ searchParams }: EbooksPageProps) {
       {result.status === "ok" && result.total > 0 && (
         <>
           <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {catalogCards.map(({ ebook, approxNote }, index) => (
+            {catalogCards.map(({ ebook, localPrice }, index) => (
               <EbookCard
                 key={ebook.id}
                 ebook={ebook}
                 currency={currency}
-                approxNote={approxNote}
+                localPrice={localPrice}
                 priority={index < 3}
               />
             ))}

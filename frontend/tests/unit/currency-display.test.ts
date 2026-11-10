@@ -7,7 +7,7 @@ async function freshDisplayModule() {
 
 const originalFetch = globalThis.fetch;
 
-describe('approximate local-currency display notes', () => {
+describe('local-currency price display', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-10T00:00:00.000Z'));
@@ -18,7 +18,7 @@ describe('approximate local-currency display notes', () => {
     globalThis.fetch = originalFetch;
   });
 
-  it('builds a labeled approximate note for a mapped country', async () => {
+  it('builds a local primary price with the exact USD charge note', async () => {
     globalThis.fetch = vi.fn(async () => ({
       ok: true,
       json: async () => ({
@@ -27,13 +27,14 @@ describe('approximate local-currency display notes', () => {
       }),
     })) as unknown as typeof fetch;
 
-    const { buildApproxLocalNote } = await freshDisplayModule();
+    const { buildLocalPriceDisplay } = await freshDisplayModule();
 
-    const note = await buildApproxLocalNote(499, 'AE');
+    const display = await buildLocalPriceDisplay(499, 'AE');
 
-    expect(note).toContain('AED');
-    expect(note).toContain('approx.');
-    expect(note).toContain('≈');
+    expect(display).not.toBeNull();
+    expect(display?.primary).toContain('AED');
+    expect(display?.primary).toContain('18.33');
+    expect(display?.note).toBe('Charged in USD ($4.99)');
   });
 
   it('returns null for the US, unmapped countries, and no geo data', async () => {
@@ -42,12 +43,12 @@ describe('approximate local-currency display notes', () => {
       json: async () => ({ result: 'success', rates: { USD: 1 } }),
     })) as unknown as typeof fetch;
 
-    const { buildApproxLocalNote, localCurrencyForCountry } =
+    const { buildLocalPriceDisplay, localCurrencyForCountry } =
       await freshDisplayModule();
 
-    expect(await buildApproxLocalNote(499, 'US')).toBeNull();
-    expect(await buildApproxLocalNote(499, 'ZZ')).toBeNull();
-    expect(await buildApproxLocalNote(499, null)).toBeNull();
+    expect(await buildLocalPriceDisplay(499, 'US')).toBeNull();
+    expect(await buildLocalPriceDisplay(499, 'ZZ')).toBeNull();
+    expect(await buildLocalPriceDisplay(499, null)).toBeNull();
     expect(localCurrencyForCountry('ZZ')).toBeNull();
     expect(localCurrencyForCountry(null)).toBeNull();
   });
@@ -58,12 +59,12 @@ describe('approximate local-currency display notes', () => {
       json: async () => ({ result: 'success', rates: { INR: 84 } }),
     })) as unknown as typeof fetch;
 
-    const { buildApproxLocalNote } = await freshDisplayModule();
+    const { buildLocalPriceDisplay } = await freshDisplayModule();
 
-    const note = await buildApproxLocalNote(499, 'IN');
+    const display = await buildLocalPriceDisplay(499, 'IN');
 
-    expect(note).toContain('₹419');
-    expect(note).not.toContain('419.');
+    expect(display?.primary).toBe('₹419');
+    expect(display?.primary).not.toContain('419.');
   });
 
   it('formats small-value currencies with two decimals', async () => {
@@ -72,10 +73,24 @@ describe('approximate local-currency display notes', () => {
       json: async () => ({ result: 'success', rates: { GBP: 0.79 } }),
     })) as unknown as typeof fetch;
 
-    const { buildApproxLocalNote } = await freshDisplayModule();
+    const { buildLocalPriceDisplay } = await freshDisplayModule();
 
-    const note = await buildApproxLocalNote(499, 'GB');
+    const display = await buildLocalPriceDisplay(499, 'GB');
 
-    expect(note).toContain('£3.94');
+    expect(display?.primary).toBe('£3.94');
+  });
+
+  it('always shows the exact USD amount in the charge note', async () => {
+    globalThis.fetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ result: 'success', rates: { GBP: 0.79 } }),
+    })) as unknown as typeof fetch;
+
+    const { buildLocalPriceDisplay } = await freshDisplayModule();
+
+    const display = await buildLocalPriceDisplay(2599, 'GB');
+
+    expect(display?.primary).toBe('£21');
+    expect(display?.note).toBe('Charged in USD ($25.99)');
   });
 });

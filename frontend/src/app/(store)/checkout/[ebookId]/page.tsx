@@ -18,7 +18,7 @@ import { formatStorePrice } from '@/features/ebooks/format';
 import { resolveEbookPrice } from '@/features/ebooks/price';
 import { createSupabaseServerClient } from '@/backend/supabase/server';
 import { resolveStoreCurrency } from '@/backend/currency/resolver';
-import { buildApproxLocalNote } from '@/backend/currency/display';
+import { buildLocalPriceDisplay } from '@/backend/currency/display';
 import { logError } from '@/backend/lib/logger';
 
 type CheckoutPageProps = {
@@ -82,9 +82,9 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
   }
 
   const price = resolveEbookPrice(ebook, currency);
-  const approxNote =
+  const localPrice =
     price.currency === 'USD'
-      ? await buildApproxLocalNote(price.amount, country)
+      ? await buildLocalPriceDisplay(price.amount, country)
       : null;
   const pkrOnly = price.currency === 'PKR' && currency === 'USD';
 
@@ -130,10 +130,14 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
               <div className="space-y-1">
                 <p className="font-medium">{ebook.title}</p>
                 <p className="text-sm text-muted-foreground">
-                  {formatStorePrice(price.currency, price.amount)}
+                  {price.currency === 'USD' && localPrice
+                    ? localPrice.primary
+                    : formatStorePrice(price.currency, price.amount)}
                 </p>
-                {price.currency === 'USD' && approxNote ? (
-                  <p className="text-xs text-muted-foreground">{approxNote}</p>
+                {price.currency === 'USD' && localPrice ? (
+                  <p className="text-xs text-muted-foreground">
+                    {localPrice.note}
+                  </p>
                 ) : null}
                 {pkrOnly ? (
                   <p className="text-xs text-muted-foreground">
