@@ -14,8 +14,11 @@ import {
 } from '@/components/ui/card';
 import { CheckoutForm } from '@/components/checkout/checkout-form';
 import { EbookCover } from '@/features/ebooks/components/ebook-cover';
-import { formatPkr } from '@/features/ebooks/format';
+import { formatStorePrice } from '@/features/ebooks/format';
+import { resolveEbookPrice } from '@/features/ebooks/price';
 import { createSupabaseServerClient } from '@/backend/supabase/server';
+import { resolveStoreCurrency } from '@/backend/currency/resolver';
+import { buildApproxLocalNote } from '@/backend/currency/display';
 import { logError } from '@/backend/lib/logger';
 
 type CheckoutPageProps = {
@@ -30,7 +33,10 @@ export const metadata: Metadata = {
 
 export default async function CheckoutPage({ params }: CheckoutPageProps) {
   const { ebookId } = await params;
-  const supabase = await createSupabaseServerClient();
+  const [{ currency, country }, supabase] = await Promise.all([
+    resolveStoreCurrency(),
+    createSupabaseServerClient(),
+  ]);
 
   if (!supabase) {
     return (
@@ -50,7 +56,7 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
 
   const { data: ebook, error } = await supabase
     .from('ebooks')
-    .select('id,title,slug,description,price_pkr,cover_path,status')
+    .select('id,title,slug,description,price_pkr,price_usd_cents,cover_path,status')
     .eq('id', ebookId)
     .maybeSingle();
 
@@ -74,6 +80,13 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
   if (!ebook || ebook.status !== 'published') {
     notFound();
   }
+
+  const price = resolveEbookPrice(ebook, currency);
+  const approxNote =
+    price.currency === 'USD'
+      ? await buildApproxLocalNote(price.amount, country)
+      : null;
+  const pkrOnly = price.currency === 'PKR' && currency === 'USD';
 
   return (
     <main id="main-content" className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6">
@@ -116,7 +129,17 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
               </div>
               <div className="space-y-1">
                 <p className="font-medium">{ebook.title}</p>
-                <p className="text-sm text-muted-foreground">{formatPkr(ebook.price_pkr)}</p>
+                <p className="text-sm text-muted-foreground">
+                  {formatStorePrice(price.currency, price.amount)}
+                </p>
+                {price.currency === 'USD' && approxNote ? (
+                  <p className="text-xs text-muted-foreground">{approxNote}</p>
+                ) : null}
+                {pkrOnly ? (
+                  <p className="text-xs text-muted-foreground">
+                    This ebook is currently available in PKR only.
+                  </p>
+                ) : null}
                 <Badge variant="secondary" className="mt-2">
                   <ShieldCheck aria-hidden="true" />
                   Personalized PDF

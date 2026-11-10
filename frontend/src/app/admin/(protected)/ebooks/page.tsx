@@ -15,7 +15,7 @@ import { EBOOK_STATUSES } from "@/features/ebooks/constants";
 import { CatalogPagination } from "@/features/ebooks/components/catalog-pagination";
 import { EbookCover } from "@/features/ebooks/components/ebook-cover";
 import { EbookStatusBadge } from "@/features/ebooks/components/admin/ebook-status-badge";
-import { formatDate, formatPkr } from "@/features/ebooks/format";
+import { formatDate, formatPkr, formatUsdCents } from "@/features/ebooks/format";
 import { getAdminEbooks } from "@/backend/ebooks/queries";
 import { ebookStatusSchema } from "@/backend/ebooks/validation";
 
@@ -184,7 +184,14 @@ export default async function AdminEbooksPage({
                         <EbookStatusBadge status={ebook.status} />
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        {formatPkr(ebook.price_pkr)}
+                        <div className="flex flex-col">
+                          <span>{formatPkr(ebook.price_pkr)}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {ebook.price_usd_cents !== null
+                              ? formatUsdCents(ebook.price_usd_cents)
+                              : "USD not set"}
+                          </span>
+                        </div>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
                         {formatDate(ebook.updated_at)}

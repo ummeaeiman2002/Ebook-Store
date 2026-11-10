@@ -82,6 +82,7 @@ be exposed with a `NEXT_PUBLIC_` prefix.
    - `supabase/migrations/0005_whop_payments.sql`
    - `supabase/migrations/0006_whop_refunds.sql`
    - `supabase/migrations/0007_purchase_download_issued_at.sql`
+   - `supabase/migrations/0008_currency_pricing.sql`
 4. Create an admin user in Supabase Dashboard > Authentication > Users.
 5. Allowlist that user's UUID in SQL:
 
@@ -98,6 +99,30 @@ Migration `0004_public_order_lookup.sql` also adds a unique partial index that
 allows only one unrevoked download link per purchase. Apply it before using
 reissue in production.
 
+## Dual-currency pricing (PKR / USD)
+
+The store charges Pakistani buyers in PKR and international buyers in USD.
+
+- Admin sets `price_pkr` (whole rupees) and an optional `price_usd_cents`
+  per ebook. Ebooks without a USD price are PKR-only and cannot be
+  purchased while the store currency is USD.
+- The buyer's currency is resolved server-side on every request: an explicit
+  choice stored in the `store_currency` cookie wins, otherwise the country
+  from the `x-vercel-ip-country` / `cf-ipcountry` edge header decides
+  (Pakistan -> PKR, anything else -> USD, no geo data -> PKR). Buyers can
+  switch currency at any time from the header, so geo detection is only a
+  display default and the flow stays VPN-proof.
+- Orders snapshot the amount in their own currency (`amount_pkr` rupees or
+  `amount_usd_cents`), enforced by a database constraint so exactly one
+  amount column is set per order. Prices always come from the ebook row;
+  the browser never sends amounts or currency.
+- Whop checkout and webhook reconciliation use the order's stored currency,
+  including refunds. International amounts are always charged in USD.
+- For display only, USD prices can show an approximate local-currency note
+  (e.g. "≈ AED 18 (approx.)") for common countries, converted from live
+  rates (open.er-api.com, cached ~12h in memory) with a static fallback
+  table. Charging never uses these rates.
+
 ## Whop payments
 
 1. Create a Whop company and an API key with checkout and plan permissions.
@@ -112,13 +137,14 @@ reissue in production.
 
 Buyer flow: creating an order stores it as `pending_payment`. The buyer clicks
 "Pay securely with Whop" on the order page; the server creates (or reuses) a
-Whop checkout configuration for the exact stored amount in PKR and redirects to
-Whop. Whop redirects the buyer back to the order page after checkout.
+Whop checkout configuration for the exact stored amount in the order's
+currency (PKR or USD) and redirects to Whop. Whop redirects the buyer back to
+the order page after checkout.
 
 Order confirmation: `/api/payments/whop` reads the raw request body, verifies
 the Standard Webhooks signature with `WHOP_WEBHOOK_SECRET`, rejects malformed or
 mismatched events, and confirms the payment only when all of these match the
-stored order: `payment.succeeded` status, PKR currency, order metadata,
+stored order: `payment.succeeded` status, the order's currency, order metadata,
 checkout configuration ID, and amount. Confirmed orders become `paid` with a
 unique Whop payment ID and `paid_at` timestamp. Webhook deliveries are recorded
 by `webhook-id` for idempotency. Fulfillment still requires the buyer to

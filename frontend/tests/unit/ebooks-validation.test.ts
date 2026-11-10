@@ -42,6 +42,39 @@ describe('ebook input validation', () => {
     expect(parsed.price_pkr).toBe(1500);
   });
 
+  it('treats an empty USD price as PKR-only and parses dollars into cents', () => {
+    expect(ebookInputSchema.parse(validEbook).price_usd).toBeNull();
+
+    const parsed = ebookInputSchema.parse({ ...validEbook, price_usd: '4.99' });
+    expect(parsed.price_usd).toBe(499);
+
+    const whole = ebookInputSchema.parse({
+      ...validEbook,
+      price_usd: '5',
+    });
+    expect(whole.price_usd).toBe(500);
+  });
+
+  it('rejects malformed, too-small, and too-large USD prices', () => {
+    expect(
+      ebookInputSchema.safeParse({ ...validEbook, price_usd: '4.999' })
+        .success,
+    ).toBe(false);
+    expect(
+      ebookInputSchema.safeParse({ ...validEbook, price_usd: 'abc' }).success,
+    ).toBe(false);
+    expect(
+      ebookInputSchema.safeParse({ ...validEbook, price_usd: '-1' }).success,
+    ).toBe(false);
+    expect(
+      ebookInputSchema.safeParse({ ...validEbook, price_usd: '0.25' }).success,
+    ).toBe(false);
+    expect(
+      ebookInputSchema.safeParse({ ...validEbook, price_usd: '1000.01' })
+        .success,
+    ).toBe(false);
+  });
+
   it('rejects invalid prices and statuses', () => {
     expect(
       ebookInputSchema.safeParse({ ...validEbook, price_pkr: '-1' }).success,

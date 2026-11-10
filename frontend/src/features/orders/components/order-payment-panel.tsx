@@ -9,19 +9,23 @@ import {
 } from '@/backend/actions/payment';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { formatPkr } from '@/features/ebooks/format';
+import { formatStorePrice } from '@/features/ebooks/format';
+import type { StoreCurrency } from '@/types/domain';
 
 const initialState: OrderPaymentState = { status: 'idle' };
 
 type OrderPaymentPanelProps = {
   orderNumber: string;
-  amountPkr: number;
+  currency: StoreCurrency;
+  /** Amount in the stored unit for the currency: PKR rupees or USD cents. */
+  amount: number;
   paymentConfigured: boolean;
 };
 
 export function OrderPaymentPanel({
   orderNumber,
-  amountPkr,
+  currency,
+  amount,
   paymentConfigured,
 }: OrderPaymentPanelProps) {
   const [state, formAction, pending] = useActionState(
@@ -29,12 +33,14 @@ export function OrderPaymentPanel({
     initialState,
   );
 
+  const amountLabel = formatStorePrice(currency, amount);
+
   if (!paymentConfigured) {
     return (
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <span className="text-sm text-muted-foreground">Amount due</span>
-          <span className="text-lg font-semibold">{formatPkr(amountPkr)}</span>
+          <span className="text-lg font-semibold">{amountLabel}</span>
         </div>
         <p className="text-sm text-muted-foreground">
           Online payment is temporarily unavailable. Please try again later.
@@ -49,7 +55,7 @@ export function OrderPaymentPanel({
 
       <div className="flex items-center justify-between gap-3">
         <span className="text-sm text-muted-foreground">Amount due</span>
-        <span className="text-lg font-semibold">{formatPkr(amountPkr)}</span>
+        <span className="text-lg font-semibold">{amountLabel}</span>
       </div>
 
       {state.status === 'error' && (

@@ -19,8 +19,11 @@ import {
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { EbookCover } from "@/features/ebooks/components/ebook-cover";
-import { formatPkr } from "@/features/ebooks/format";
+import { formatStorePrice } from "@/features/ebooks/format";
+import { resolveEbookPrice } from "@/features/ebooks/price";
 import { getPublishedEbookBySlug } from "@/backend/ebooks/queries";
+import { resolveStoreCurrency } from "@/backend/currency/resolver";
+import { buildApproxLocalNote } from "@/backend/currency/display";
 import { slugSchema } from "@/backend/ebooks/validation";
 
 type EbookDetailPageProps = {
@@ -61,11 +64,21 @@ export default async function EbookDetailPage({
     notFound();
   }
 
-  const ebook = await getPublishedEbookBySlug(parsedSlug.data);
+  const [{ currency, country }, ebook] = await Promise.all([
+    resolveStoreCurrency(),
+    getPublishedEbookBySlug(parsedSlug.data),
+  ]);
 
   if (!ebook) {
     notFound();
   }
+
+  const price = resolveEbookPrice(ebook, currency);
+  const approxNote =
+    price.currency === "USD"
+      ? await buildApproxLocalNote(price.amount, country)
+      : null;
+  const pkrOnly = price.currency === "PKR" && currency === "USD";
 
   return (
     <main id="main-content" className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
@@ -113,9 +126,19 @@ export default async function EbookDetailPage({
               <h1 className="text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
                 {ebook.title}
               </h1>
-              <p className="text-2xl font-semibold">
-                {formatPkr(ebook.price_pkr)}
-              </p>
+              <div className="space-y-1">
+                <p className="text-2xl font-semibold">
+                  {formatStorePrice(price.currency, price.amount)}
+                </p>
+                {price.currency === "USD" && approxNote ? (
+                  <p className="text-sm text-muted-foreground">{approxNote}</p>
+                ) : null}
+                {pkrOnly ? (
+                  <p className="text-sm text-muted-foreground">
+                    This ebook is currently available in PKR only.
+                  </p>
+                ) : null}
+              </div>
             </div>
           </div>
 

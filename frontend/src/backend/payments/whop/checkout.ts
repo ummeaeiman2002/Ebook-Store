@@ -4,14 +4,16 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { getWhopApiConfig } from '@/backend/config/env';
 import { logError } from '@/backend/lib/logger';
-import type { OrderStatus } from '@/types/domain';
+import type { OrderStatus, StoreCurrency } from '@/types/domain';
 import { createWhopCheckout } from './client';
 
 type CheckoutOrderRow = {
   id: string;
   order_number: string;
   status: OrderStatus;
-  amount_pkr: number;
+  amount_pkr: number | null;
+  amount_usd_cents: number | null;
+  currency: StoreCurrency;
   whop_checkout_configuration_id: string | null;
   whop_purchase_url: string | null;
   ebook: { title: string } | null;
@@ -43,7 +45,7 @@ export async function ensureWhopCheckoutForOrder(
   const { data, error } = await supabase
     .from('orders')
     .select(
-      'id,order_number,status,amount_pkr,whop_checkout_configuration_id,whop_purchase_url,ebook:ebooks(title)',
+      'id,order_number,status,amount_pkr,amount_usd_cents,currency,whop_checkout_configuration_id,whop_purchase_url,ebook:ebooks(title)',
     )
     .eq('order_number', normalized)
     .maybeSingle();
@@ -71,11 +73,29 @@ export async function ensureWhopCheckoutForOrder(
     return { status: 'error' };
   }
 
+  // The charge amount must match the currency the order snapshot stored.
+  // PKR amounts are whole rupees; USD amounts are converted from cents.
+  let amount: number | null = null;
+
+  if (order.currency === 'USD') {
+    amount = order.amount_usd_cents !== null ? order.amount_usd_cents / 100 : null;
+  } else if (order.currency === 'PKR') {
+    amount = order.amount_pkr;
+  }
+
+  if (amount === null || !Number.isFinite(amount) || amount <= 0) {
+    logError('Whop checkout: order amount snapshot is invalid', {
+      currency: order.currency,
+    });
+    return { status: 'error' };
+  }
+
   const created = await createWhopCheckout({
     orderId: order.id,
     orderNumber: order.order_number,
     ebookTitle: order.ebook.title,
-    amountPkr: order.amount_pkr,
+    currency: order.currency,
+    amount,
     redirectUrl: `${config.appUrl}/orders/${encodeURIComponent(order.order_number)}`,
   });
 

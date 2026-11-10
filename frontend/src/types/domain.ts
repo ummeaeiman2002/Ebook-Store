@@ -9,12 +9,19 @@ export type OrderStatus =
 
 export type PdfStatus = "pending" | "generating" | "ready" | "failed";
 
+/**
+ * Currencies the store can charge in. PKR amounts are stored as whole rupees,
+ * USD amounts as cents. The buyer's currency is resolved server-side.
+ */
+export type StoreCurrency = "PKR" | "USD";
+
 export type Ebook = {
   id: string;
   title: string;
   slug: string;
   description: string;
   price_pkr: number;
+  price_usd_cents: number | null;
   cover_path: string | null;
   pdf_path: string | null;
   status: EbookStatus;
@@ -29,6 +36,7 @@ export type PublishedEbook = Pick<
   | "slug"
   | "description"
   | "price_pkr"
+  | "price_usd_cents"
   | "cover_path"
   | "created_at"
   | "updated_at"
@@ -48,8 +56,11 @@ export type Order = {
   order_number: string;
   ebook_id: string;
   buyer_id: string;
-  amount_pkr: number;
-  currency: "PKR";
+  /** Whole rupees when currency is PKR, null otherwise. */
+  amount_pkr: number | null;
+  /** USD cents when currency is USD, null otherwise. */
+  amount_usd_cents: number | null;
+  currency: StoreCurrency;
   status: OrderStatus;
   created_at: string;
   updated_at: string;

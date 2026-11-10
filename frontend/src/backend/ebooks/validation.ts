@@ -49,6 +49,25 @@ export const ebookInputSchema = z.object({
     .regex(/^\d+$/, "Use whole rupees only.")
     .transform((value) => Number(value))
     .pipe(z.number().int().min(0, "Price cannot be negative.").max(1_000_000)),
+  price_usd: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value === undefined || value === "" ? null : value))
+    .pipe(
+      z
+        .string()
+        .regex(/^\d{1,5}(\.\d{1,2})?$/, "Use dollars and up to two cents, e.g. 4.99.")
+        .transform((value) => Math.round(Number(value) * 100))
+        .pipe(
+          z
+            .number()
+            .int()
+            .min(50, "USD price must be at least $0.50.")
+            .max(100_000, "Use $1,000 or less."),
+        )
+        .nullable(),
+    ),
   status: ebookStatusSchema,
   cover_path: coverPathSchema,
   pdf_path: pdfPathSchema,
@@ -120,6 +139,7 @@ export type EbookField =
   | "slug"
   | "description"
   | "price_pkr"
+  | "price_usd"
   | "status"
   | "cover_path"
   | "pdf_path";
@@ -131,6 +151,7 @@ const EBOOK_FIELDS = new Set<EbookField>([
   "slug",
   "description",
   "price_pkr",
+  "price_usd",
   "status",
   "cover_path",
   "pdf_path",

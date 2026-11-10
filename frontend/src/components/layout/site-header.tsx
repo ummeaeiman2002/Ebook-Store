@@ -18,7 +18,7 @@ function isActivePath(pathname: string, href: string): boolean {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
 
-export function SiteHeader() {
+export function SiteHeader({ actions }: { actions?: React.ReactNode }) {
   const pathname = usePathname();
 
   return (
@@ -54,6 +54,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex items-center gap-2">
+          {actions}
           <Button
             variant="outline"
             size="sm"

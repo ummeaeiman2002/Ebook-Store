@@ -2,7 +2,7 @@ import 'server-only';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import type { Buyer, Ebook, Order } from '@/types/domain';
+import type { Buyer, Ebook, Order, StoreCurrency } from '@/types/domain';
 import { logError } from '@/backend/lib/logger';
 import { generateOrderNumber } from './format';
 
@@ -10,6 +10,7 @@ export type CreateOrderResult =
   | { status: 'ok'; order: Order; buyer: Buyer; ebook: Ebook }
   | { status: 'not-found' }
   | { status: 'unpublished' }
+  | { status: 'currency-unavailable' }
   | { status: 'error' };
 
 export async function createOrder(
@@ -19,11 +20,12 @@ export async function createOrder(
     name: string;
     email: string;
     mobile: string;
+    currency: StoreCurrency;
   },
 ): Promise<CreateOrderResult> {
   const { data: ebook, error: ebookError } = await supabase
     .from('ebooks')
-    .select('id,title,slug,description,price_pkr,cover_path,pdf_path,status,created_at,updated_at')
+    .select('id,title,slug,description,price_pkr,price_usd_cents,cover_path,pdf_path,status,created_at,updated_at')
     .eq('id', input.ebookId)
     .maybeSingle();
 
@@ -38,6 +40,14 @@ export async function createOrder(
 
   if (ebook.status !== 'published') {
     return { status: 'unpublished' };
+  }
+
+  // Prices always come from the server-side row, never the browser. The
+  // order snapshots the amount in the currency it will be charged in.
+  const isUsd = input.currency === 'USD';
+
+  if (isUsd && ebook.price_usd_cents === null) {
+    return { status: 'currency-unavailable' };
   }
 
   let buyer: Buyer | null = null;
@@ -91,11 +101,12 @@ export async function createOrder(
         order_number: orderNumber,
         ebook_id: ebook.id,
         buyer_id: buyer.id,
-        amount_pkr: ebook.price_pkr,
-        currency: 'PKR',
+        amount_pkr: isUsd ? null : ebook.price_pkr,
+        amount_usd_cents: isUsd ? ebook.price_usd_cents : null,
+        currency: input.currency,
         status: 'pending_payment',
       })
-      .select('id,order_number,ebook_id,buyer_id,amount_pkr,currency,status,created_at,updated_at')
+      .select('id,order_number,ebook_id,buyer_id,amount_pkr,amount_usd_cents,currency,status,created_at,updated_at')
       .single();
 
     if (!orderError && order) {

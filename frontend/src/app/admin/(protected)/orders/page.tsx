@@ -13,7 +13,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { CatalogPagination } from '@/features/ebooks/components/catalog-pagination';
-import { formatDate, formatPkr } from '@/features/ebooks/format';
+import { formatDate } from '@/features/ebooks/format';
+import { formatOrderAmount } from '@/features/orders/format';
 import {
   ORDER_STATUSES,
   ORDER_STATUS_LABELS,
@@ -207,7 +208,7 @@ export default async function AdminOrdersPage({
                         {order.ebook?.title ?? 'Unknown ebook'}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        {formatPkr(order.amount_pkr)}
+                        {formatOrderAmount(order)}
                       </td>
                       <td className="px-4 py-3">
                         <OrderStatusBadge status={order.status} />

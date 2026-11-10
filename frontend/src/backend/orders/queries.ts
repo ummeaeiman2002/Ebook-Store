@@ -5,11 +5,13 @@ import { z } from 'zod';
 
 import { logError } from '@/backend/lib/logger';
 import { createSupabaseServerClient } from '@/backend/supabase/server';
+import { parseStoreCurrency } from '@/backend/currency/resolver';
 import type {
   AdminAuditLog,
   DownloadLink,
   OrderStatus,
   PdfStatus,
+  StoreCurrency,
 } from '@/types/domain';
 import { ADMIN_ORDERS_PAGE_SIZE } from '@/features/orders/constants';
 import { orderStatusSchema } from './validation';
@@ -24,8 +26,9 @@ function parsePage(value: string | number | undefined): number {
 export type PublicOrder = {
   id: string;
   order_number: string;
-  amount_pkr: number;
-  currency: 'PKR';
+  amount_pkr: number | null;
+  amount_usd_cents: number | null;
+  currency: StoreCurrency;
   status: OrderStatus;
   created_at: string;
 };
@@ -66,7 +69,8 @@ type PublicOrderRow = {
   order_id: string;
   order_number: string;
   order_status: OrderStatus;
-  amount_pkr: number;
+  amount_pkr: number | null;
+  amount_usd_cents: number | null;
   currency: string;
   order_created_at: string;
   ebook_id: string;
@@ -111,13 +115,23 @@ export const getOrderByNumber = cache(
       return { status: 'not-found' };
     }
 
+    const currency = parseStoreCurrency(row.currency);
+
+    if (!currency) {
+      logError('Public order lookup returned an unknown currency', {
+        orderNumber: normalized,
+      });
+      return { status: 'error' };
+    }
+
     return {
       status: 'ok',
       order: {
         id: row.order_id,
         order_number: row.order_number,
         amount_pkr: row.amount_pkr,
-        currency: 'PKR',
+        amount_usd_cents: row.amount_usd_cents,
+        currency,
         status: row.order_status,
         created_at: row.order_created_at,
       },
@@ -143,12 +157,13 @@ export const getOrderByNumber = cache(
 );
 
 const ADMIN_ORDER_LIST_FIELDS =
-  'id,order_number,amount_pkr,currency,status,created_at,buyer:buyers(name,email),ebook:ebooks(title,slug)';
+  'id,order_number,amount_pkr,amount_usd_cents,currency,status,created_at,buyer:buyers(name,email),ebook:ebooks(title,slug)';
 
 export type AdminOrderListItem = {
   id: string;
   order_number: string;
-  amount_pkr: number;
+  amount_pkr: number | null;
+  amount_usd_cents: number | null;
   currency: string;
   status: OrderStatus;
   created_at: string;
@@ -247,7 +262,8 @@ export type AdminOrderDetail = {
     order_number: string;
     ebook_id: string;
     buyer_id: string;
-    amount_pkr: number;
+    amount_pkr: number | null;
+    amount_usd_cents: number | null;
     currency: string;
     status: OrderStatus;
     created_at: string;
@@ -296,7 +312,7 @@ export async function getAdminOrderDetail(
   const { data: order, error: orderError } = await supabase
     .from('orders')
     .select(
-      'id,order_number,ebook_id,buyer_id,amount_pkr,currency,status,created_at,updated_at,buyer:buyers(id,name,email,mobile,created_at),ebook:ebooks(id,title,slug)',
+      'id,order_number,ebook_id,buyer_id,amount_pkr,amount_usd_cents,currency,status,created_at,updated_at,buyer:buyers(id,name,email,mobile,created_at),ebook:ebooks(id,title,slug)',
     )
     .eq('id', orderId)
     .maybeSingle();

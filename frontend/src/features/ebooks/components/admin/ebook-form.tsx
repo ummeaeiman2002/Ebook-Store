@@ -199,6 +199,44 @@ export function EbookForm({ mode, ebook }: EbookFormProps) {
             </div>
 
             <div className="space-y-2">
+              <Label htmlFor="price_usd">Price (USD, optional)</Label>
+              <Input
+                id="price_usd"
+                name="price_usd"
+                type="number"
+                inputMode="decimal"
+                min={0.5}
+                max={1000}
+                step={0.01}
+                placeholder="e.g. 4.99"
+                defaultValue={
+                  ebook?.price_usd_cents != null
+                    ? (ebook.price_usd_cents / 100).toFixed(2)
+                    : ""
+                }
+                aria-invalid={Boolean(state.fieldErrors.price_usd)}
+                aria-describedby={
+                  state.fieldErrors.price_usd
+                    ? "price-usd-error"
+                    : "price-usd-hint"
+                }
+              />
+              {state.fieldErrors.price_usd ? (
+                <p id="price-usd-error" className="text-xs text-destructive">
+                  {state.fieldErrors.price_usd}
+                </p>
+              ) : (
+                <p
+                  id="price-usd-hint"
+                  className="text-xs text-muted-foreground"
+                >
+                  International buyers pay this USD price. Leave empty to make
+                  the ebook PKR-only.
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-2">
               <Label htmlFor="status">Publication status</Label>
               <Select
                 id="status"

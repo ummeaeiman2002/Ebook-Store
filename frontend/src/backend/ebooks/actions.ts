@@ -26,10 +26,18 @@ function parseEbookForm(formData: FormData) {
     slug: formData.get("slug"),
     description: formData.get("description") ?? "",
     price_pkr: formData.get("price_pkr"),
+    price_usd: formData.get("price_usd") ?? "",
     status: formData.get("status"),
     cover_path: normalizeOptionalPath(formData.get("cover_path")),
     pdf_path: normalizeOptionalPath(formData.get("pdf_path")),
   });
+}
+
+/** Maps validated form values to the ebooks row shape. */
+function toEbookRow(input: z.infer<typeof ebookInputSchema>) {
+  const { price_usd, ...rest } = input;
+
+  return { ...rest, price_usd_cents: price_usd };
 }
 
 function unauthorizedState(): EbookFormState {
@@ -124,7 +132,7 @@ export async function createEbookAction(
 
   const { data, error } = await supabase
     .from("ebooks")
-    .insert(parsed.data)
+    .insert(toEbookRow(parsed.data))
     .select("id")
     .single();
 
@@ -222,7 +230,7 @@ export async function updateEbookAction(
 
   const { data, error } = await supabase
     .from("ebooks")
-    .update(parsed.data)
+    .update(toEbookRow(parsed.data))
     .eq("id", ebookId)
     .select("id")
     .maybeSingle();

@@ -9,16 +9,27 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import type { PublishedEbook } from "@/types/domain";
+import type { PublishedEbook, StoreCurrency } from "@/types/domain";
 import { EbookCover } from "./ebook-cover";
-import { formatPkr } from "../format";
+import { formatStorePrice } from "../format";
+import { resolveEbookPrice } from "../price";
 
 type EbookCardProps = {
   ebook: PublishedEbook;
+  currency: StoreCurrency;
+  /** e.g. "≈ AED 18 (approx.)" shown next to USD prices. */
+  approxNote?: string | null;
   priority?: boolean;
 };
 
-export function EbookCard({ ebook, priority = false }: EbookCardProps) {
+export function EbookCard({
+  ebook,
+  currency,
+  approxNote,
+  priority = false,
+}: EbookCardProps) {
+  const price = resolveEbookPrice(ebook, currency);
+
   return (
     <Card className="flex h-full flex-col overflow-hidden">
       <Link
@@ -48,8 +59,16 @@ export function EbookCard({ ebook, priority = false }: EbookCardProps) {
       </CardHeader>
 
       <CardContent className="mt-auto flex items-center justify-between gap-3">
-        <span className="text-base font-semibold">
-          {formatPkr(ebook.price_pkr)}
+        <span className="flex flex-col">
+          <span className="text-base font-semibold">
+            {formatStorePrice(price.currency, price.amount)}
+          </span>
+          {price.currency === "USD" && approxNote ? (
+            <span className="text-xs text-muted-foreground">{approxNote}</span>
+          ) : null}
+          {price.currency === "PKR" && currency === "USD" ? (
+            <span className="text-xs text-muted-foreground">PKR only</span>
+          ) : null}
         </span>
         <Button
           variant="outline"

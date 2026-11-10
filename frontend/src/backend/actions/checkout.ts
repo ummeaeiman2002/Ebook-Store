@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { z } from 'zod';
 
 import { getClientKey } from '@/backend/http/client-ip';
+import { resolveStoreCurrency } from '@/backend/currency/resolver';
 import { createOrder } from '@/backend/orders/service';
 import { createOrderSchema } from '@/backend/orders/validation';
 import { rateLimit } from '@/backend/rate-limit/memory';
@@ -64,7 +65,11 @@ export async function createOrderAction(
     return { status: 'error', message: 'Store is not configured.' };
   }
 
-  const result = await createOrder(supabase, parsed.data);
+  // Currency is resolved server-side (buyer cookie choice > geo default) and
+  // never taken from the client form.
+  const { currency } = await resolveStoreCurrency();
+
+  const result = await createOrder(supabase, { ...parsed.data, currency });
 
   if (result.status === 'not-found') {
     return { status: 'error', message: 'This ebook is not available.' };
@@ -72,6 +77,14 @@ export async function createOrderAction(
 
   if (result.status === 'unpublished') {
     return { status: 'error', message: 'This ebook is not published yet.' };
+  }
+
+  if (result.status === 'currency-unavailable') {
+    return {
+      status: 'error',
+      message:
+        'This ebook is currently only available in PKR. Switch the store currency to PKR to purchase it.',
+    };
   }
 
   if (result.status === 'error') {

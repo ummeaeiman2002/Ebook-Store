@@ -13,3 +13,6 @@ desktop.ini
 .env
 .env.*
 !.env.example
+
+# Local dev-server log
+frontend/dev-server.log

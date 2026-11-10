@@ -13,7 +13,8 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { formatDate, formatPkr } from '@/features/ebooks/format';
+import { formatDate } from '@/features/ebooks/format';
+import { formatOrderAmount } from '@/features/orders/format';
 import { LinkStatusBadge } from '@/features/downloads/components/link-status-badge';
 import { PdfStatusBadge } from '@/features/downloads/components/pdf-status-badge';
 import { ReissueDownloadButton } from '@/features/downloads/components/reissue-download-button';
@@ -143,9 +144,7 @@ export default async function AdminOrderDetailPage({
             </div>
             <div className="flex items-start justify-between gap-3">
               <span className="text-muted-foreground">Amount</span>
-              <span className="font-medium">
-                {formatPkr(order.amount_pkr)} {order.currency}
-              </span>
+              <span className="font-medium">{formatOrderAmount(order)}</span>
             </div>
             <div className="flex items-start justify-between gap-3">
               <span className="text-muted-foreground">Order number</span>

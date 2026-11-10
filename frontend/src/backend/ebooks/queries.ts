@@ -12,10 +12,10 @@ import { ebookStatusSchema } from "./validation";
 const pageSchema = z.coerce.number().int().min(1).max(100_000);
 
 const PUBLISHED_EBOOK_FIELDS =
-  "id,title,slug,description,price_pkr,cover_path,created_at,updated_at";
+  "id,title,slug,description,price_pkr,price_usd_cents,cover_path,created_at,updated_at";
 
 const ADMIN_EBOOK_FIELDS =
-  "id,title,slug,description,price_pkr,cover_path,pdf_path,status,created_at,updated_at";
+  "id,title,slug,description,price_pkr,price_usd_cents,cover_path,pdf_path,status,created_at,updated_at";
 
 function parsePage(value: string | number | undefined): number {
   const parsed = pageSchema.safeParse(value ?? 1);

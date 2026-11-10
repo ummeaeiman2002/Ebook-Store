@@ -6,7 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 
 import { logError } from '@/backend/lib/logger';
-import type { OrderStatus } from '@/types/domain';
+import type { OrderStatus, StoreCurrency } from '@/types/domain';
 
 const envelopeSchema = z.object({
   id: z.string().min(1).max(200),
@@ -46,7 +46,8 @@ type PaymentRow = {
   id: string;
   order_number: string;
   status: OrderStatus;
-  amount_pkr: number;
+  amount_pkr: number | null;
+  amount_usd_cents: number | null;
   currency: string;
   whop_checkout_configuration_id: string | null;
   whop_payment_id: string | null;
@@ -55,7 +56,8 @@ type PaymentRow = {
 type RefundOrderRow = {
   id: string;
   status: OrderStatus;
-  amount_pkr: number;
+  amount_pkr: number | null;
+  amount_usd_cents: number | null;
   currency: string;
   whop_payment_id: string | null;
 };
@@ -122,6 +124,27 @@ function toMinorUnits(value: number): number {
   return Math.round(value * 100);
 }
 
+/**
+ * The order's snapshot amount converted to minor units (paisa for PKR,
+ * cents for USD) so webhook amounts can be compared regardless of currency.
+ * Returns null for a corrupted snapshot.
+ */
+function orderAmountMinor(order: {
+  currency: string;
+  amount_pkr: number | null;
+  amount_usd_cents: number | null;
+}): number | null {
+  if (order.currency === 'USD') {
+    return order.amount_usd_cents;
+  }
+
+  if (order.currency === 'PKR') {
+    return order.amount_pkr === null ? null : toMinorUnits(order.amount_pkr);
+  }
+
+  return null;
+}
+
 async function recordEvent(
   supabase: SupabaseClient,
   args: {
@@ -130,7 +153,8 @@ async function recordEvent(
     paymentId: string;
     orderId: string;
     refundId?: string;
-    amountPkr?: number;
+    amount?: number;
+    currency?: StoreCurrency;
   },
 ): Promise<void> {
   const { error } = await supabase.from('payment_webhook_events').upsert(
@@ -140,7 +164,13 @@ async function recordEvent(
       payment_id: args.paymentId,
       order_id: args.orderId,
       ...(args.refundId ? { refund_id: args.refundId } : {}),
-      ...(args.amountPkr !== undefined ? { amount_pkr: args.amountPkr } : {}),
+      ...(args.currency ? { currency: args.currency } : {}),
+      ...(args.currency === 'PKR' && args.amount !== undefined
+        ? { amount_pkr: args.amount }
+        : {}),
+      ...(args.currency === 'USD' && args.amount !== undefined
+        ? { amount_usd_cents: toMinorUnits(args.amount) }
+        : {}),
     },
     { onConflict: 'webhook_id', ignoreDuplicates: true },
   );
@@ -167,13 +197,15 @@ async function processRefundEvent(
     return { status: 'invalid', reason: 'missing refund payment' };
   }
 
-  if (value.currency.toUpperCase() !== 'PKR') {
+  const refundCurrency = value.currency.toUpperCase();
+
+  if (refundCurrency !== 'PKR' && refundCurrency !== 'USD') {
     return { status: 'invalid', reason: 'refund currency mismatch' };
   }
 
   const { data, error } = await supabase
     .from('orders')
-    .select('id,status,amount_pkr,currency,whop_payment_id')
+    .select('id,status,amount_pkr,amount_usd_cents,currency,whop_payment_id')
     .eq('whop_payment_id', paymentId)
     .maybeSingle();
 
@@ -194,12 +226,17 @@ async function processRefundEvent(
     return { status: 'invalid', reason: 'refund payment mismatch' };
   }
 
-  if (order.currency.toUpperCase() !== 'PKR') {
+  if (order.currency.toUpperCase() !== refundCurrency) {
     return { status: 'invalid', reason: 'order currency mismatch' };
   }
 
+  const orderMinor = orderAmountMinor(order);
+
+  if (orderMinor === null) {
+    return { status: 'invalid', reason: 'order amount snapshot invalid' };
+  }
+
   const refundMinor = toMinorUnits(value.amount);
-  const orderMinor = toMinorUnits(order.amount_pkr);
 
   if (refundMinor <= 0 || refundMinor > orderMinor) {
     return { status: 'invalid', reason: 'refund amount mismatch' };
@@ -214,7 +251,8 @@ async function processRefundEvent(
       paymentId,
       orderId: order.id,
       refundId: value.id,
-      amountPkr: value.amount,
+      amount: value.amount,
+      currency: refundCurrency as StoreCurrency,
     });
     return { status: 'ok', action: 'ignored' };
   }
@@ -226,7 +264,8 @@ async function processRefundEvent(
       paymentId,
       orderId: order.id,
       refundId: value.id,
-      amountPkr: value.amount,
+      amount: value.amount,
+      currency: refundCurrency as StoreCurrency,
     });
     return { status: 'ok', action: 'duplicate' };
   }
@@ -280,7 +319,8 @@ async function processRefundEvent(
         paymentId,
         orderId: order.id,
         refundId: value.id,
-        amountPkr: value.amount,
+        amount: value.amount,
+        currency: refundCurrency as StoreCurrency,
       });
       return { status: 'ok', action: 'duplicate' };
     }
@@ -294,7 +334,8 @@ async function processRefundEvent(
     paymentId,
     orderId: order.id,
     refundId: value.id,
-    amountPkr: value.amount,
+    amount: value.amount,
+    currency: refundCurrency as StoreCurrency,
   });
 
   return { status: 'ok', action: 'refunded' };
@@ -353,7 +394,9 @@ export async function processWhopWebhook(
     return { status: 'invalid', reason: 'payment not succeeded' };
   }
 
-  if (value.currency.toUpperCase() !== 'PKR') {
+  const paymentCurrency = value.currency.toUpperCase();
+
+  if (paymentCurrency !== 'PKR' && paymentCurrency !== 'USD') {
     return { status: 'invalid', reason: 'currency mismatch' };
   }
 
@@ -367,7 +410,7 @@ export async function processWhopWebhook(
   const { data, error } = await supabase
     .from('orders')
     .select(
-      'id,order_number,status,amount_pkr,currency,whop_checkout_configuration_id,whop_payment_id',
+      'id,order_number,status,amount_pkr,amount_usd_cents,currency,whop_checkout_configuration_id,whop_payment_id',
     )
     .eq('id', orderId)
     .maybeSingle();
@@ -387,7 +430,7 @@ export async function processWhopWebhook(
     return { status: 'invalid', reason: 'order number mismatch' };
   }
 
-  if (order.currency.toUpperCase() !== 'PKR') {
+  if (order.currency.toUpperCase() !== paymentCurrency) {
     return { status: 'invalid', reason: 'order currency mismatch' };
   }
 
@@ -399,12 +442,18 @@ export async function processWhopWebhook(
     return { status: 'invalid', reason: 'checkout configuration mismatch' };
   }
 
+  const orderMinor = orderAmountMinor(order);
+
+  if (orderMinor === null) {
+    return { status: 'invalid', reason: 'amount mismatch' };
+  }
+
   const baseAmount = value.subtotal ?? value.total;
 
   if (
     baseAmount === null ||
     baseAmount === undefined ||
-    toMinorUnits(baseAmount) !== toMinorUnits(order.amount_pkr)
+    toMinorUnits(baseAmount) !== orderMinor
   ) {
     return { status: 'invalid', reason: 'amount mismatch' };
   }
@@ -412,7 +461,7 @@ export async function processWhopWebhook(
   if (
     value.total !== null &&
     value.total !== undefined &&
-    toMinorUnits(value.total) < toMinorUnits(order.amount_pkr)
+    toMinorUnits(value.total) < orderMinor
   ) {
     return { status: 'invalid', reason: 'underpayment' };
   }

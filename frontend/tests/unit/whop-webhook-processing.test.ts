@@ -7,7 +7,8 @@ type FakeOrder = {
   id: string;
   order_number: string;
   status: string;
-  amount_pkr: number;
+  amount_pkr: number | null;
+  amount_usd_cents: number | null;
   currency: string;
   whop_checkout_configuration_id: string | null;
   whop_payment_id: string | null;
@@ -23,12 +24,22 @@ function baseOrder(overrides: Partial<FakeOrder> = {}): FakeOrder {
     order_number: 'EB-0001',
     status: 'pending_payment',
     amount_pkr: 1500,
+    amount_usd_cents: null,
     currency: 'PKR',
     whop_checkout_configuration_id: 'ch_1',
     whop_payment_id: null,
     paid_at: null,
     ...overrides,
   };
+}
+
+function baseUsdOrder(overrides: Partial<FakeOrder> = {}): FakeOrder {
+  return baseOrder({
+    amount_pkr: null,
+    amount_usd_cents: 499,
+    currency: 'USD',
+    ...overrides,
+  });
 }
 
 function fakeSupabase(order: FakeOrder, events: FakeEvent[] = []) {
@@ -88,6 +99,7 @@ function paymentEvent(overrides: {
   amount?: number;
   status?: string;
   configId?: string;
+  currency?: string;
 } = {}) {
   const webhookId = overrides.webhookId ?? 'msg_payment_1';
 
@@ -99,7 +111,7 @@ function paymentEvent(overrides: {
       id: overrides.paymentId ?? 'pay_1',
       status: overrides.status ?? 'paid',
       substatus: 'succeeded',
-      currency: 'pkr',
+      currency: overrides.currency ?? 'pkr',
       subtotal: overrides.amount ?? 1500,
       total: overrides.amount ?? 1500,
       paid_at: '2026-01-01T12:00:00.000Z',
@@ -119,6 +131,7 @@ function refundEvent(overrides: {
   amount?: number;
   status?: string;
   type?: string;
+  currency?: string;
 } = {}) {
   const webhookId = overrides.webhookId ?? 'msg_refund_1';
 
@@ -129,7 +142,7 @@ function refundEvent(overrides: {
     data: {
       id: overrides.refundId ?? 'rf_1',
       amount: overrides.amount ?? 1500,
-      currency: 'pkr',
+      currency: overrides.currency ?? 'pkr',
       status: overrides.status ?? 'succeeded',
       created_at: '2026-01-02T12:00:00.000Z',
       payment: { id: overrides.paymentId ?? 'pay_1' },
@@ -189,6 +202,133 @@ describe('Whop webhook payment processing', () => {
       status: 'invalid',
       reason: 'checkout configuration mismatch',
     });
+  });
+
+  it('rejects a payment sent in the wrong currency for the order', async () => {
+    const order = baseOrder();
+    const supabase = fakeSupabase(order);
+
+    const result = await processWhopWebhook(supabase, {
+      webhookId: 'msg_payment_1',
+      rawEvent: paymentEvent({ currency: 'usd', amount: 1500 }),
+    });
+
+    expect(result).toEqual({
+      status: 'invalid',
+      reason: 'order currency mismatch',
+    });
+    expect(order.status).toBe('pending_payment');
+  });
+});
+
+describe('Whop webhook USD order processing', () => {
+  it('marks a USD order paid when the cents snapshot matches', async () => {
+    const order = baseUsdOrder();
+    const events: FakeEvent[] = [];
+    const supabase = fakeSupabase(order, events);
+
+    const result = await processWhopWebhook(supabase, {
+      webhookId: 'msg_payment_1',
+      rawEvent: paymentEvent({ currency: 'usd', amount: 4.99 }),
+    });
+
+    expect(result).toEqual({ status: 'ok', action: 'paid' });
+    expect(order.status).toBe('paid');
+    expect(order.whop_payment_id).toBe('pay_1');
+  });
+
+  it('rejects a USD amount that does not match the snapshot', async () => {
+    const order = baseUsdOrder();
+    const supabase = fakeSupabase(order);
+
+    const result = await processWhopWebhook(supabase, {
+      webhookId: 'msg_payment_1',
+      rawEvent: paymentEvent({ currency: 'usd', amount: 5.99 }),
+    });
+
+    expect(result).toEqual({ status: 'invalid', reason: 'amount mismatch' });
+    expect(order.status).toBe('pending_payment');
+  });
+
+  it('rejects an underpaid USD checkout', async () => {
+    const order = baseUsdOrder();
+    const supabase = fakeSupabase(order);
+
+    const result = await processWhopWebhook(supabase, {
+      webhookId: 'msg_payment_1',
+      rawEvent: {
+        ...paymentEvent({ currency: 'usd', amount: 4.99 }),
+        data: {
+          ...paymentEvent({ currency: 'usd', amount: 4.99 }).data,
+          subtotal: 4.99,
+          total: 3.99,
+        },
+      },
+    });
+
+    expect(result).toEqual({ status: 'invalid', reason: 'underpayment' });
+  });
+
+  it('marks a full USD refund refunded and records cents', async () => {
+    const order = baseUsdOrder({
+      status: 'paid',
+      whop_payment_id: 'pay_1',
+      paid_at: '2026-01-01T12:00:00.000Z',
+    });
+    const events: FakeEvent[] = [];
+    const supabase = fakeSupabase(order, events);
+
+    const result = await processWhopWebhook(supabase, {
+      webhookId: 'msg_refund_1',
+      rawEvent: refundEvent({ currency: 'usd', amount: 4.99 }),
+    });
+
+    expect(result).toEqual({ status: 'ok', action: 'refunded' });
+    expect(order.status).toBe('refunded');
+    expect(events[0]).toMatchObject({
+      event_type: 'refund.created',
+      refund_id: 'rf_1',
+      currency: 'USD',
+      amount_usd_cents: 499,
+    });
+    expect(events[0].amount_pkr).toBeUndefined();
+  });
+
+  it('rejects a USD refund event against a PKR order', async () => {
+    const order = baseOrder({
+      status: 'paid',
+      whop_payment_id: 'pay_1',
+      paid_at: '2026-01-01T12:00:00.000Z',
+    });
+    const supabase = fakeSupabase(order);
+
+    const result = await processWhopWebhook(supabase, {
+      webhookId: 'msg_refund_1',
+      rawEvent: refundEvent({ currency: 'usd', amount: 4.99 }),
+    });
+
+    expect(result).toEqual({
+      status: 'invalid',
+      reason: 'order currency mismatch',
+    });
+    expect(order.status).toBe('paid');
+  });
+
+  it('keeps a USD order paid for a partial refund', async () => {
+    const order = baseUsdOrder({
+      status: 'paid',
+      whop_payment_id: 'pay_1',
+      paid_at: '2026-01-01T12:00:00.000Z',
+    });
+    const supabase = fakeSupabase(order);
+
+    const result = await processWhopWebhook(supabase, {
+      webhookId: 'msg_refund_1',
+      rawEvent: refundEvent({ currency: 'usd', amount: 1 }),
+    });
+
+    expect(result).toEqual({ status: 'ok', action: 'ignored' });
+    expect(order.status).toBe('paid');
   });
 });
 

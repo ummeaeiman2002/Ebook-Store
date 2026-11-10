@@ -15,6 +15,8 @@ import {
 import { CatalogPagination } from "@/features/ebooks/components/catalog-pagination";
 import { EbookCard } from "@/features/ebooks/components/ebook-card";
 import { getPublishedEbooks } from "@/backend/ebooks/queries";
+import { resolveStoreCurrency } from "@/backend/currency/resolver";
+import { buildApproxLocalNote } from "@/backend/currency/display";
 
 export const metadata: Metadata = {
   title: "Ebooks",
@@ -27,7 +29,23 @@ type EbooksPageProps = {
 
 export default async function EbooksPage({ searchParams }: EbooksPageProps) {
   const params = await searchParams;
-  const result = await getPublishedEbooks(params.page);
+  const [{ currency, country }, result] = await Promise.all([
+    resolveStoreCurrency(),
+    getPublishedEbooks(params.page),
+  ]);
+
+  const catalogCards =
+    result.status === "ok"
+      ? await Promise.all(
+          result.ebooks.map(async (ebook) => ({
+            ebook,
+            approxNote:
+              currency === "USD" && ebook.price_usd_cents !== null
+                ? await buildApproxLocalNote(ebook.price_usd_cents, country)
+                : null,
+          })),
+        )
+      : [];
 
   return (
     <main id="main-content" className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6">
@@ -101,10 +119,12 @@ export default async function EbooksPage({ searchParams }: EbooksPageProps) {
       {result.status === "ok" && result.total > 0 && (
         <>
           <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {result.ebooks.map((ebook, index) => (
+            {catalogCards.map(({ ebook, approxNote }, index) => (
               <EbookCard
                 key={ebook.id}
                 ebook={ebook}
+                currency={currency}
+                approxNote={approxNote}
                 priority={index < 3}
               />
             ))}

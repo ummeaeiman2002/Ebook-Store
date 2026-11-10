@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { getWhopApiConfig } from '@/backend/config/env';
 import { logError } from '@/backend/lib/logger';
+import type { StoreCurrency } from '@/types/domain';
 
 const checkoutResponseSchema = z.object({
   id: z.string().min(1),
@@ -14,7 +15,12 @@ export type CreateWhopCheckoutInput = {
   orderId: string;
   orderNumber: string;
   ebookTitle: string;
-  amountPkr: number;
+  /**
+   * Charge amount in the currency's major units (whole rupees for PKR,
+   * dollars for USD), matching Whop's initial_price convention.
+   */
+  currency: StoreCurrency;
+  amount: number;
   redirectUrl: string;
 };
 
@@ -59,9 +65,9 @@ export async function createWhopCheckout(
         mode: 'payment',
         plan: {
           company_id: config.companyId,
-          currency: 'pkr',
+          currency: input.currency.toLowerCase(),
           plan_type: 'one_time',
-          initial_price: input.amountPkr,
+          initial_price: input.amount,
           title: input.ebookTitle,
           adaptive_pricing_enabled: false,
         },

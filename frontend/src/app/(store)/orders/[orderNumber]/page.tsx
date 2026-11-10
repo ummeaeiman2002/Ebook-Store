@@ -18,7 +18,7 @@ import { getOrderByNumber } from '@/backend/orders/queries';
 import { getClientKey } from '@/backend/http/client-ip';
 import { rateLimit } from '@/backend/rate-limit/memory';
 import { getWhopApiConfig } from '@/backend/config/env';
-import { formatPkr } from '@/features/ebooks/format';
+import { formatOrderAmount, orderChargeAmount } from '@/features/orders/format';
 import { OrderDeliveryPanel } from '@/features/orders/components/order-delivery-panel';
 import { OrderPaymentPanel } from '@/features/orders/components/order-payment-panel';
 
@@ -137,6 +137,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
   const statusInfo = getStatusInfo(order.status);
   const StatusIcon = statusInfo.icon;
   const paymentConfigured = getWhopApiConfig() !== null;
+  const charge = orderChargeAmount(order);
 
   return (
     <main id="main-content" className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6">
@@ -163,8 +164,9 @@ export default async function OrderPage({ params }: OrderPageProps) {
             <CardContent>
               <OrderPaymentPanel
                 orderNumber={order.order_number}
-                amountPkr={order.amount_pkr}
-                paymentConfigured={paymentConfigured}
+                currency={charge?.currency ?? order.currency}
+                amount={charge?.amount ?? 0}
+                paymentConfigured={paymentConfigured && charge !== null}
               />
             </CardContent>
           </Card>
@@ -220,7 +222,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
                 <p className="font-medium">{ebook.title}</p>
                 <p className="text-sm text-muted-foreground">Ebook</p>
               </div>
-              <p className="font-semibold">{formatPkr(order.amount_pkr)}</p>
+              <p className="font-semibold">{formatOrderAmount(order)}</p>
             </div>
             <div className="space-y-1 text-sm">
               <p className="font-medium">Buyer</p>

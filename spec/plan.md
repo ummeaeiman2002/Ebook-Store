@@ -17,6 +17,7 @@ Phases per constitution §15, adapted for the payment decision:
    - B1: Full Whop refund reconciliation (`refund.created`, `refund.updated`), refund audit fields, webhook processing tests (implemented; apply migration 0006)
    - B2: Abuse controls, expired-link/webhook retention, health/observability (implemented; apply migration 0007, set CRON_SECRET + schedule /api/cron/cleanup when deploying)
    - B3: Live Supabase/Whop sandbox verification and deployment readiness
+10. Dual-currency pricing (implemented; apply migration 0008): PKR for Pakistan / USD international, server-side resolution (cookie switch > geo default > PKR), per-order currency amount snapshots, Whop per-currency checkout/webhook/refund reconciliation, approximate local-currency display (owner decisions 2026-11-10: auto-detect + manual switch, approx conversion from USD labeled approx., implement before sandbox verification)
 
 Workflow: inspect -> read constitution -> propose plan for phase -> implement agreed phase only -> tests/lint/typecheck/build -> security review -> summarize.
 
