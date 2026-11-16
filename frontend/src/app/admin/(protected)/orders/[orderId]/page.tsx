@@ -5,6 +5,7 @@ import { AlertCircle, ChevronLeft, ExternalLink } from 'lucide-react';
 import { z } from 'zod';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -18,8 +19,13 @@ import { formatOrderAmount } from '@/features/orders/format';
 import { LinkStatusBadge } from '@/features/downloads/components/link-status-badge';
 import { PdfStatusBadge } from '@/features/downloads/components/pdf-status-badge';
 import { ReissueDownloadButton } from '@/features/downloads/components/reissue-download-button';
+import { ManualPaymentReview } from '@/features/orders/components/manual-payment-review';
 import { OrderStatusBadge } from '@/features/orders/components/order-status-badge';
 import { getAdminOrderDetail } from '@/backend/orders/queries';
+import type {
+  ManualPaymentMethodId,
+  ManualPaymentStatus,
+} from '@/types/domain';
 
 export const metadata: Metadata = {
   title: 'Order detail',
@@ -37,6 +43,32 @@ function formatDateTime(value: string | null): string {
   const date = new Date(value);
 
   return Number.isNaN(date.getTime()) ? 'Unknown' : date.toLocaleString();
+}
+
+const MANUAL_PAYMENT_METHOD_LABELS: Record<ManualPaymentMethodId, string> = {
+  bank_transfer: 'Bank transfer',
+  jazzcash: 'JazzCash',
+  easypaisa: 'Easypaisa',
+};
+
+const MANUAL_PAYMENT_STATUS_LABELS: Record<ManualPaymentStatus, string> = {
+  pending_review: 'Awaiting review',
+  approved: 'Approved',
+  rejected: 'Rejected',
+};
+
+function manualPaymentBadgeVariant(
+  status: ManualPaymentStatus,
+): 'secondary' | 'default' | 'destructive' {
+  if (status === 'approved') {
+    return 'default';
+  }
+
+  if (status === 'rejected') {
+    return 'destructive';
+  }
+
+  return 'secondary';
 }
 
 export default async function AdminOrderDetailPage({
@@ -93,7 +125,7 @@ export default async function AdminOrderDetailPage({
     );
   }
 
-  const { order, purchase, links, audits } = result.detail;
+  const { order, purchase, links, manualPayments, audits } = result.detail;
 
   const reissueBlockedReason =
     order.status !== 'paid'
@@ -218,6 +250,75 @@ export default async function AdminOrderDetailPage({
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Manual payment</CardTitle>
+          <CardDescription>
+            Buyer-submitted payment proofs. Verify the transfer in your bank or
+            wallet account before approving.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {manualPayments.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No payment proof has been submitted for this order yet.
+            </p>
+          ) : (
+            <ul className="space-y-3">
+              {manualPayments.map((payment) => (
+                <li
+                  key={payment.id}
+                  className="space-y-3 rounded-lg border border-border p-3"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium">
+                        {MANUAL_PAYMENT_METHOD_LABELS[payment.payment_method]}{' '}
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {payment.reference}
+                        </span>
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Submitted {formatDateTime(payment.submitted_at)}
+                      </p>
+                    </div>
+                    <Badge variant={manualPaymentBadgeVariant(payment.status)}>
+                      {MANUAL_PAYMENT_STATUS_LABELS[payment.status]}
+                    </Badge>
+                  </div>
+
+                  {payment.note && (
+                    <p className="whitespace-pre-line text-sm text-muted-foreground">
+                      {payment.note}
+                    </p>
+                  )}
+
+                  {payment.reviewed_at && (
+                    <p className="text-xs text-muted-foreground">
+                      Reviewed {formatDateTime(payment.reviewed_at)}
+                    </p>
+                  )}
+
+                  {payment.status === 'rejected' && (
+                    <p className="text-xs text-destructive">
+                      Reason: {payment.rejection_reason ?? '—'}
+                    </p>
+                  )}
+
+                  {payment.status === 'pending_review' &&
+                    order.status === 'pending_payment' && (
+                      <ManualPaymentReview
+                        submissionId={payment.id}
+                        orderId={order.id}
+                      />
+                    )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

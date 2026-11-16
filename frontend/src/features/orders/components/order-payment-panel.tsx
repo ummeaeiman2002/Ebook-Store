@@ -1,41 +1,54 @@
 'use client';
 
 import { useActionState } from 'react';
-import { AlertCircle, CreditCard } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Clock, Wallet } from 'lucide-react';
 
 import {
-  startPaymentAction,
-  type OrderPaymentState,
-} from '@/backend/actions/payment';
+  submitManualPaymentAction,
+  type ManualPaymentFormState,
+} from '@/backend/actions/manual-payment';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { formatStorePrice } from '@/features/ebooks/format';
-import type { StoreCurrency } from '@/types/domain';
+import type { PublicManualPayment } from '@/backend/orders/queries';
+import type { ManualPaymentConfig, StoreCurrency } from '@/types/domain';
 
-const initialState: OrderPaymentState = { status: 'idle' };
+const initialState: ManualPaymentFormState = { status: 'idle' };
 
 type OrderPaymentPanelProps = {
   orderNumber: string;
   currency: StoreCurrency;
   /** Amount in the stored unit for the currency: PKR rupees or USD cents. */
   amount: number;
-  paymentConfigured: boolean;
+  config: ManualPaymentConfig | null;
+  submission: PublicManualPayment | null;
 };
+
+function formatSubmittedAt(value: string): string {
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
 
 export function OrderPaymentPanel({
   orderNumber,
   currency,
   amount,
-  paymentConfigured,
+  config,
+  submission,
 }: OrderPaymentPanelProps) {
   const [state, formAction, pending] = useActionState(
-    startPaymentAction,
+    submitManualPaymentAction,
     initialState,
   );
 
   const amountLabel = formatStorePrice(currency, amount);
 
-  if (!paymentConfigured) {
+  if (!config) {
     return (
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-3">
@@ -49,37 +62,215 @@ export function OrderPaymentPanel({
     );
   }
 
-  return (
-    <form action={formAction} className="space-y-4">
-      <input type="hidden" name="orderNumber" value={orderNumber} />
+  if (state.status === 'success') {
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm text-muted-foreground">Amount due</span>
+          <span className="text-lg font-semibold">{amountLabel}</span>
+        </div>
+        <Alert>
+          <CheckCircle2 aria-hidden="true" />
+          <AlertTitle>Payment proof submitted</AlertTitle>
+          <AlertDescription>{state.message}</AlertDescription>
+        </Alert>
+        <p className="text-xs text-muted-foreground">
+          Refresh this page after a few minutes to see the updated status. You
+          can contact the store owner if verification takes longer than expected.
+        </p>
+      </div>
+    );
+  }
 
+  if (submission?.status === 'pending_review') {
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm text-muted-foreground">Amount due</span>
+          <span className="text-lg font-semibold">{amountLabel}</span>
+        </div>
+        <Alert>
+          <Clock aria-hidden="true" />
+          <AlertTitle>Payment proof under review</AlertTitle>
+          <AlertDescription>
+            Reference <span className="font-mono">{submission.reference}</span>{' '}
+            submitted {formatSubmittedAt(submission.submittedAt)}. The store
+            owner will verify your payment. Refresh this page to check the status.
+          </AlertDescription>
+        </Alert>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
         <span className="text-sm text-muted-foreground">Amount due</span>
         <span className="text-lg font-semibold">{amountLabel}</span>
       </div>
 
+      <div className="space-y-3">
+        <p className="text-sm font-medium">Pay using any method below</p>
+        <ul className="space-y-2">
+          {config.methods.map((method) => (
+            <li
+              key={method.id}
+              className="rounded-lg border border-border p-3 text-sm"
+            >
+              <div className="flex items-center gap-2">
+                <Wallet className="size-4 text-muted-foreground" aria-hidden="true" />
+                <span className="font-medium">{method.label}</span>
+              </div>
+              <dl className="mt-2 space-y-1 text-xs text-muted-foreground">
+                {method.bankName && (
+                  <div className="flex justify-between gap-3">
+                    <dt>Bank</dt>
+                    <dd className="text-right">{method.bankName}</dd>
+                  </div>
+                )}
+                <div className="flex justify-between gap-3">
+                  <dt>Account title</dt>
+                  <dd className="text-right">{method.accountName}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt>Account number</dt>
+                  <dd className="text-right font-mono">{method.accountNumber}</dd>
+                </div>
+                {method.iban && (
+                  <div className="flex justify-between gap-3">
+                    <dt>IBAN</dt>
+                    <dd className="text-right font-mono">{method.iban}</dd>
+                  </div>
+                )}
+                {method.swift && (
+                  <div className="flex justify-between gap-3">
+                    <dt>SWIFT</dt>
+                    <dd className="text-right font-mono">{method.swift}</dd>
+                  </div>
+                )}
+              </dl>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {config.instructions && (
+        <p className="whitespace-pre-line text-sm text-muted-foreground">
+          {config.instructions}
+        </p>
+      )}
+
+      <p className="text-sm text-muted-foreground">
+        Send exactly{' '}
+        <span className="font-semibold text-foreground">{amountLabel}</span> and
+        use order number{' '}
+        <span className="font-mono text-foreground">{orderNumber}</span> as the
+        payment reference or note.
+      </p>
+
+      {submission?.status === 'rejected' && (
+        <Alert variant="destructive">
+          <AlertCircle aria-hidden="true" />
+          <AlertTitle>Previous proof was rejected</AlertTitle>
+          <AlertDescription>
+            {submission.rejectionReason ??
+              'The store owner could not verify your payment.'}{' '}
+            Check your transaction details and submit again.
+          </AlertDescription>
+        </Alert>
+      )}
+
       {state.status === 'error' && (
         <Alert variant="destructive">
           <AlertCircle aria-hidden="true" />
-          <AlertTitle>Could not start checkout</AlertTitle>
+          <AlertTitle>Could not submit payment proof</AlertTitle>
           <AlertDescription>{state.message}</AlertDescription>
         </Alert>
       )}
 
-      <Button type="submit" className="w-full" disabled={pending}>
-        <CreditCard aria-hidden="true" />
-        {pending ? 'Opening secure checkout...' : 'Pay securely with Whop'}
-      </Button>
+      <form action={formAction} className="space-y-4">
+        <input type="hidden" name="orderNumber" value={orderNumber} />
 
-      <p className="text-xs text-muted-foreground">
-        You will be redirected to Whop to complete payment. This order is only
-        marked paid after Whop confirms the payment with a signed server
-        notification. Your download access is not granted before then.
-      </p>
-      <p className="text-xs text-muted-foreground">
-        Already paid? Refresh this page after a few seconds to see the
-        confirmed status.
-      </p>
-    </form>
+        <div className="space-y-2">
+          <Label htmlFor="paymentMethod">Payment method</Label>
+          <Select
+            id="paymentMethod"
+            name="paymentMethod"
+            defaultValue={config.methods[0]?.id}
+            aria-invalid={Boolean(
+              state.status === 'field-error' &&
+                state.fieldErrors.paymentMethod,
+            )}
+          >
+            {config.methods.map((method) => (
+              <option key={method.id} value={method.id}>
+                {method.label}
+              </option>
+            ))}
+          </Select>
+          {state.status === 'field-error' && state.fieldErrors.paymentMethod && (
+            <p className="text-xs text-destructive">
+              {state.fieldErrors.paymentMethod}
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="reference">Transaction ID / reference</Label>
+          <Input
+            id="reference"
+            name="reference"
+            required
+            maxLength={200}
+            placeholder="e.g. 1234567890"
+            aria-invalid={Boolean(
+              state.status === 'field-error' && state.fieldErrors.reference,
+            )}
+          />
+          {state.status === 'field-error' && state.fieldErrors.reference ? (
+            <p className="text-xs text-destructive">
+              {state.fieldErrors.reference}
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Copy the transaction ID from your bank or wallet receipt.
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="note">Note (optional)</Label>
+          <Textarea
+            id="note"
+            name="note"
+            maxLength={1000}
+            placeholder="Anything the store owner should know about this payment."
+            aria-invalid={Boolean(
+              state.status === 'field-error' && state.fieldErrors.note,
+            )}
+          />
+          {state.status === 'field-error' && state.fieldErrors.note && (
+            <p className="text-xs text-destructive">{state.fieldErrors.note}</p>
+          )}
+        </div>
+
+        <Button type="submit" className="w-full" disabled={pending}>
+          <Wallet aria-hidden="true" />
+          {pending ? 'Submitting proof...' : 'I have paid — submit proof'}
+        </Button>
+
+        <p className="text-xs text-muted-foreground">
+          Your order is not marked paid automatically. The store owner checks
+          the transaction and approves it before your personalized download is
+          unlocked.
+        </p>
+      </form>
+
+      {config.whatsapp && (
+        <p className="text-xs text-muted-foreground">
+          Need help? Contact the store on WhatsApp: {config.whatsapp}
+        </p>
+      )}
+    </div>
   );
 }

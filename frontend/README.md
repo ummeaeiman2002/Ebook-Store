@@ -1,9 +1,11 @@
 # Ebook Store
 
 Secure, single-author ebook store following `ebookconstitution.md`. Payments
-use Whop checkout with signed server-side webhook confirmation; manual payment
-flows are not supported. Personalized watermarked PDFs and short-lived private
-download links are in scope.
+use manual payment review: buyers transfer to the store owner's bank/JazzCash/
+Easypaisa account, submit a transaction reference, and an admin approves the
+proof before the order becomes paid. The previous Whop integration is disabled
+and left commented for reference. Personalized watermarked PDFs and short-lived
+private download links are in scope.
 
 ## Status
 
@@ -16,10 +18,10 @@ download links are in scope.
   signed direct-to-storage cover/PDF uploads, and catalog/admin JSON endpoints.
 - Phase 4 implemented: checkout/order creation with server-side price checks and
   unique order numbers.
-- Phase 5 implemented: Whop checkout configuration created server-side, redirect
-  to Whop, signed webhook verification, amount/currency/order reconciliation,
-  and webhook-id/payment-id idempotency. Live Whop sandbox verification is
-  pending credentials.
+- Phase 5 replaced (owner-directed): manual payment review with bank transfer,
+  JazzCash, and Easypaisa. Buyers submit a transaction reference and an admin
+  approves it; only that server-side approval marks the order paid. Whop
+  checkout/webhook code is disabled and commented. Apply migration `0009`.
 - Phase 6 implemented: server-side personalized PDF generation with name/mobile
   watermarks on every page, private storage, watermark acknowledgement, and a
   one-time 10-minute download link.
@@ -29,9 +31,10 @@ download links are in scope.
 - Phase 8 implemented: unit/integration tests, accessibility and error/loading
   states, security headers, deployment documentation, and a repeatable
   load-check script. Live Supabase verification is still required.
-- Phase 9 implemented: Whop refund reconciliation (B1) plus abuse controls,
-  retention cleanup via `CRON_SECRET`-protected cron endpoint, a health
-  endpoint, and structured JSON logging (B2).
+- Phase 9 implemented: abuse controls, retention cleanup via
+  `CRON_SECRET`-protected cron endpoint, a health endpoint, and structured JSON
+  logging (B2). Whop refund reconciliation (B1) is disabled with the rest of the
+  Whop integration.
 
 Admin access requires Supabase Auth plus a matching row in `public.admin_users`.
 
@@ -83,6 +86,7 @@ be exposed with a `NEXT_PUBLIC_` prefix.
    - `supabase/migrations/0006_whop_refunds.sql`
    - `supabase/migrations/0007_purchase_download_issued_at.sql`
    - `supabase/migrations/0008_currency_pricing.sql`
+   - `supabase/migrations/0009_manual_payments.sql`
 4. Create an admin user in Supabase Dashboard > Authentication > Users.
 5. Allowlist that user's UUID in SQL:
 
@@ -116,8 +120,9 @@ The store charges Pakistani buyers in PKR and international buyers in USD.
   `amount_usd_cents`), enforced by a database constraint so exactly one
   amount column is set per order. Prices always come from the ebook row;
   the browser never sends amounts or currency.
-- Whop checkout and webhook reconciliation use the order's stored currency,
-  including refunds. International amounts are always charged in USD.
+- Manual payment instructions and admin approval use the order's stored
+  currency. International orders are priced in USD; collect the displayed USD
+  amount or agree an equivalent with the buyer before approving.
 - For display only, international buyers in mapped countries see the price
   in their local currency as the primary price (e.g. "£3.98" for the UK or
   "AED 18" for the UAE), converted from live rates (open.er-api.com, cached
@@ -126,40 +131,63 @@ The store charges Pakistani buyers in PKR and international buyers in USD.
   unmapped countries (including the US) see the plain USD price. Charging
   never uses these rates — international orders always charge in USD.
 
-## Whop payments
+## Manual payments
 
-1. Create a Whop company and an API key with checkout and plan permissions.
-2. Set `WHOP_API_KEY`, `WHOP_COMPANY_ID`, and the public
-   `NEXT_PUBLIC_APP_URL` in the hosting environment.
-3. Create a webhook at `https://<your-domain>/api/payments/whop`, subscribe it
-   to `payment.succeeded`, `refund.created`, and `refund.updated`, and store the
-   one-time signing secret as `WHOP_WEBHOOK_SECRET`.
-4. For sandbox testing, set `WHOP_API_BASE_URL` to
-   `https://sandbox-api.whop.com/api/v1` and use sandbox keys and a sandbox
-   webhook secret.
+Pakistan (PKR) buyers:
 
-Buyer flow: creating an order stores it as `pending_payment`. The buyer clicks
-"Pay securely with Whop" on the order page; the server creates (or reuses) a
-Whop checkout configuration for the exact stored amount in the order's
-currency (PKR or USD) and redirects to Whop. Whop redirects the buyer back to
-the order page after checkout.
+1. Set `MANUAL_PAYMENT_ACCOUNT_NAME` and at least one of
+   `MANUAL_PAYMENT_ACCOUNT_NUMBER` (bank), `MANUAL_PAYMENT_JAZZCASH_NUMBER`, or
+   `MANUAL_PAYMENT_EASYPAISA_NUMBER` in the hosting environment.
+2. Optionally add `MANUAL_PAYMENT_BANK_NAME`, `MANUAL_PAYMENT_IBAN`,
+   `MANUAL_PAYMENT_INSTRUCTIONS`, and `MANUAL_PAYMENT_WHATSAPP`.
+3. Set `MANUAL_PAYMENT_ENABLED=false` to hide these instructions temporarily
+   without deleting the account details.
 
-Order confirmation: `/api/payments/whop` reads the raw request body, verifies
-the Standard Webhooks signature with `WHOP_WEBHOOK_SECRET`, rejects malformed or
-mismatched events, and confirms the payment only when all of these match the
-stored order: `payment.succeeded` status, the order's currency, order metadata,
-checkout configuration ID, and amount. Confirmed orders become `paid` with a
-unique Whop payment ID and `paid_at` timestamp. Webhook deliveries are recorded
-by `webhook-id` for idempotency. Fulfillment still requires the buyer to
-acknowledge the watermark notice on the order page.
+International (USD) buyers use a separate account set, so they are never shown
+JazzCash/Easypaisa or a local PKR account:
 
-Refund lifecycle: verified `refund.created` and `refund.updated` events are
-matched to the order by Whop payment ID. A succeeded full refund changes the
-order to `refunded`, records `refunded_at`, and blocks further downloads.
-Partial or pending refunds are recorded in `payment_webhook_events` for audit
-but keep the order `paid`, because the buyer retains access. Dispute events
-(`dispute.created`, `dispute.updated`) are not reconciled automatically yet;
-review those in the Whop dashboard.
+1. Set `MANUAL_PAYMENT_INTL_ACCOUNT_NAME` and
+   `MANUAL_PAYMENT_INTL_ACCOUNT_NUMBER` (IBAN, Wise email/tag, Payoneer, or
+   account number).
+2. Set `MANUAL_PAYMENT_INTL_METHOD_LABEL` to what buyers should see, such as
+   `Bank remittance`, `Wise transfer`, or `Payoneer`. To let international
+   buyers remit into your existing Pakistani bank account, reuse that bank's
+   IBAN and SWIFT here and set the label to `Bank remittance`. Optionally add
+   `MANUAL_PAYMENT_INTL_BANK_NAME`, `MANUAL_PAYMENT_INTL_IBAN`,
+   `MANUAL_PAYMENT_INTL_SWIFT`, `MANUAL_PAYMENT_INTL_INSTRUCTIONS`, and
+   `MANUAL_PAYMENT_INTL_WHATSAPP`.
+3. Set `MANUAL_PAYMENT_INTL_ENABLED=false` to pause USD checkout.
+
+USD orders show the exact amount in USD (e.g. `$6.00`). If you accept a PKR
+equivalent by remittance, say so in `MANUAL_PAYMENT_INTL_INSTRUCTIONS` (for
+example: "Send the USD amount shown, or the equivalent in PKR via bank
+remittance; add bank fees so the received amount covers the order total"). The
+admin still verifies the actual received amount before approving.
+
+The account set is chosen by the order's stored currency: `PKR` orders see the
+Pakistan accounts and `USD` orders see the international account. There is no
+cross-currency fallback; if the matching set is not configured, that currency
+shows payment as unavailable instead of the wrong account.
+
+Buyer flow: creating an order stores it as `pending_payment`. The order page
+shows the matching accounts and exact amount in the order currency. After
+transferring, the buyer submits the payment method, transaction
+ID/reference, and an optional note. The submission is stored as
+`pending_review`; the order stays `pending_payment`. Only one proof can be
+pending per order. The server re-checks the submitted method against the
+account set for that order's currency.
+
+Admin review: open the order in `/admin/orders/[orderId]`. The "Manual payment"
+card lists proof submissions. Check the transaction in your bank/wallet
+account, then approve or reject. Approving marks the order `paid` and records
+`paid_at`, the reviewing admin, and an audit entry. Rejecting requires a
+reason, which is shown to the buyer so they can resubmit. Buyers can never
+self-approve or mark an order paid from the browser.
+
+Whop compatibility: `src/backend/payments/whop/*`, the Whop action, config
+functions, and Whop tests are commented out. `/api/payments/whop` returns `410`.
+Migrations `0005`, `0006`, and the legacy `payment_webhook_events` table remain
+for history but are unused.
 
 ## Health and maintenance
 
@@ -207,9 +235,9 @@ npm run load:check  # lightweight HTTP load check (see below)
 
 Unit tests cover download-token generation/hashing, order-number format,
 checkout/order validation, ebook/upload validation, formatting, link status,
-in-memory rate limiting, and Whop webhook signature verification. An integration
-test builds a two-page PDF with pdf-lib, applies the watermark, and verifies the
-watermark and warning appear on both pages.
+in-memory rate limiting, and health configuration. The disabled Whop suites are
+skipped. An integration test builds a two-page PDF with pdf-lib, applies the
+watermark, and verifies the watermark and warning appear on both pages.
 
 Run `npm test` before considering a phase complete. Tests do not require a live
 Supabase project. Database RLS, storage permissions, signed uploads, and live
@@ -244,10 +272,11 @@ the default load check because they require live data and consume storage.
 ## Deployment notes
 
 - Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
-  `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_APP_URL`, `WHOP_API_KEY`,
-  `WHOP_COMPANY_ID`, and `WHOP_WEBHOOK_SECRET` in the hosting environment.
+  `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_APP_URL`, and the
+  `MANUAL_PAYMENT_*` account variables in the hosting environment.
   `NEXT_PUBLIC_APP_URL` must be the public HTTPS origin; it is used for absolute
-  reissue URLs, metadata, and Whop redirects. Whop secrets are server-only.
+  reissue URLs and metadata. Bank/wallet account details are server-only and
+  are rendered into the buyer's order page only.
 - Apply migrations deliberately and back up important data before risky
   production changes.
 - Security headers are set in `next.config.ts` (nosniff, frame denial, referrer
@@ -255,11 +284,11 @@ the default load check because they require live data and consume storage.
 - The in-memory rate limiter is per-instance and best-effort. It bounds its
   own memory and sweeps stale buckets, but on multi-instance hosting pair it
   with edge/platform rate limiting. Rate limits apply to order creation,
-  checkout/payment/delivery actions, admin sign-in, catalog and order lookups,
-  downloads, admin reissue/uploads, and repeated invalid webhook signatures.
+  payment-proof submission, delivery actions, admin sign-in, catalog and order
+  lookups, downloads, and admin reissue/uploads.
 - Do not deploy an unfinished payment or download-security flow as if it were
-  production-ready. Phase 5 must be completed and verified before taking real
-  payments.
+  production-ready. Test an end-to-end manual payment (submit proof, admin
+  approve, download) on the real Supabase project before accepting payments.
 
 ## Structure
 

@@ -1,5 +1,11 @@
 import 'server-only';
 
+import type {
+  ManualPaymentConfig,
+  ManualPaymentMethod,
+  StoreCurrency,
+} from '@/types/domain';
+
 export type SupabaseServiceRoleConfig = {
   url: string;
   serviceRoleKey: string;
@@ -16,25 +22,171 @@ export function getSupabaseServiceRoleConfig(): SupabaseServiceRoleConfig | null
   return { url, serviceRoleKey };
 }
 
-export type WhopApiConfig = {
-  apiKey: string;
-  companyId: string;
-  apiBaseUrl: string;
-  appUrl: string;
-};
+/*
+ * Whop payments are disabled while the store uses manual payment review.
+ * Kept here for reference so the integration can be re-enabled later.
+ *
+ * export type WhopApiConfig = {
+ *   apiKey: string;
+ *   companyId: string;
+ *   apiBaseUrl: string;
+ *   appUrl: string;
+ * };
+ *
+ * export function getWhopApiConfig(): WhopApiConfig | null {
+ *   const apiKey = process.env.WHOP_API_KEY?.trim();
+ *   const companyId = process.env.WHOP_COMPANY_ID?.trim();
+ *   const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+ *   const apiBaseUrl =
+ *     process.env.WHOP_API_BASE_URL?.trim() || 'https://api.whop.com/api/v1';
+ *
+ *   if (!apiKey || !companyId || !appUrl) {
+ *     return null;
+ *   }
+ *
+ *   return { apiKey, companyId, apiBaseUrl, appUrl: appUrl.replace(/\/+$/, '') };
+ * }
+ */
 
-export function getWhopApiConfig(): WhopApiConfig | null {
-  const apiKey = process.env.WHOP_API_KEY?.trim();
-  const companyId = process.env.WHOP_COMPANY_ID?.trim();
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  const apiBaseUrl =
-    process.env.WHOP_API_BASE_URL?.trim() || 'https://api.whop.com/api/v1';
+function optionalEnv(value: string | undefined): string | null {
+  const trimmed = value?.trim();
 
-  if (!apiKey || !companyId || !appUrl) {
+  return trimmed ? trimmed : null;
+}
+
+/**
+ * Pakistan (PKR) manual payment instructions shown to buyers. Configure at
+ * least one account to enable manual checkout. Only an admin can confirm the
+ * payment, so these values are never treated as proof of payment.
+ */
+function getLocalManualPaymentConfig(): ManualPaymentConfig | null {
+  if (optionalEnv(process.env.MANUAL_PAYMENT_ENABLED)?.toLowerCase() === 'false') {
     return null;
   }
 
-  return { apiKey, companyId, apiBaseUrl, appUrl: appUrl.replace(/\/+$/, '') };
+  const accountName = optionalEnv(process.env.MANUAL_PAYMENT_ACCOUNT_NAME);
+
+  if (!accountName) {
+    return null;
+  }
+
+  const methods: ManualPaymentMethod[] = [];
+
+  const accountNumber = optionalEnv(
+    process.env.MANUAL_PAYMENT_ACCOUNT_NUMBER,
+  );
+
+  if (accountNumber) {
+    methods.push({
+      id: 'bank_transfer',
+      label: 'Bank transfer',
+      accountName,
+      accountNumber,
+      bankName: optionalEnv(process.env.MANUAL_PAYMENT_BANK_NAME),
+      iban: optionalEnv(process.env.MANUAL_PAYMENT_IBAN),
+      swift: null,
+    });
+  }
+
+  const jazzcashNumber = optionalEnv(
+    process.env.MANUAL_PAYMENT_JAZZCASH_NUMBER,
+  );
+
+  if (jazzcashNumber) {
+    methods.push({
+      id: 'jazzcash',
+      label: 'JazzCash',
+      accountName,
+      accountNumber: jazzcashNumber,
+      bankName: null,
+      iban: null,
+      swift: null,
+    });
+  }
+
+  const easypaisaNumber = optionalEnv(
+    process.env.MANUAL_PAYMENT_EASYPAISA_NUMBER,
+  );
+
+  if (easypaisaNumber) {
+    methods.push({
+      id: 'easypaisa',
+      label: 'Easypaisa',
+      accountName,
+      accountNumber: easypaisaNumber,
+      bankName: null,
+      iban: null,
+      swift: null,
+    });
+  }
+
+  if (methods.length === 0) {
+    return null;
+  }
+
+  return {
+    methods,
+    instructions: optionalEnv(process.env.MANUAL_PAYMENT_INSTRUCTIONS),
+    whatsapp: optionalEnv(process.env.MANUAL_PAYMENT_WHATSAPP),
+  };
+}
+
+/**
+ * International (USD) manual payment instructions, kept separate from the
+ * Pakistan accounts so buyers never see a wallet they cannot use. Uses a
+ * configurable label so the owner can configure a bank wire, Wise, Payoneer,
+ * or another USD-receiving account.
+ */
+function getInternationalManualPaymentConfig(): ManualPaymentConfig | null {
+  if (
+    optionalEnv(process.env.MANUAL_PAYMENT_INTL_ENABLED)?.toLowerCase() ===
+    'false'
+  ) {
+    return null;
+  }
+
+  const accountName = optionalEnv(
+    process.env.MANUAL_PAYMENT_INTL_ACCOUNT_NAME,
+  );
+  const accountNumber = optionalEnv(
+    process.env.MANUAL_PAYMENT_INTL_ACCOUNT_NUMBER,
+  );
+
+  if (!accountName || !accountNumber) {
+    return null;
+  }
+
+  return {
+    methods: [
+      {
+        id: 'bank_transfer',
+        label:
+          optionalEnv(process.env.MANUAL_PAYMENT_INTL_METHOD_LABEL) ??
+          'International bank transfer',
+        accountName,
+        accountNumber,
+        bankName: optionalEnv(process.env.MANUAL_PAYMENT_INTL_BANK_NAME),
+        iban: optionalEnv(process.env.MANUAL_PAYMENT_INTL_IBAN),
+        swift: optionalEnv(process.env.MANUAL_PAYMENT_INTL_SWIFT),
+      },
+    ],
+    instructions: optionalEnv(process.env.MANUAL_PAYMENT_INTL_INSTRUCTIONS),
+    whatsapp: optionalEnv(process.env.MANUAL_PAYMENT_INTL_WHATSAPP),
+  };
+}
+
+/**
+ * Selects the manual payment account set for the order currency: PKR buyers
+ * see the Pakistan bank/JazzCash/Easypaisa details, USD buyers see the
+ * international account. Never falls back across currencies, because a buyer
+ * must not be shown a payment route that cannot receive their amount.
+ */
+export function getManualPaymentConfig(
+  currency: StoreCurrency = 'PKR',
+): ManualPaymentConfig | null {
+  return currency === 'USD'
+    ? getInternationalManualPaymentConfig()
+    : getLocalManualPaymentConfig();
 }
 
 export type MaintenanceConfig = {
@@ -71,24 +223,28 @@ export function getMaintenanceConfig(): MaintenanceConfig | null {
   };
 }
 
-export type WhopWebhookConfig = {
-  secret: string;
-  toleranceSeconds: number;
-};
-
-export function getWhopWebhookConfig(): WhopWebhookConfig | null {
-  const secret = process.env.WHOP_WEBHOOK_SECRET?.trim();
-
-  if (!secret) {
-    return null;
-  }
-
-  const rawTolerance = process.env.WHOP_WEBHOOK_TOLERANCE_SECONDS?.trim();
-  const parsedTolerance = rawTolerance ? Number(rawTolerance) : 0;
-  const toleranceSeconds =
-    Number.isInteger(parsedTolerance) && parsedTolerance > 0
-      ? parsedTolerance
-      : 0;
-
-  return { secret, toleranceSeconds };
-}
+/*
+ * Whop webhook verification is disabled while manual payment review is used.
+ *
+ * export type WhopWebhookConfig = {
+ *   secret: string;
+ *   toleranceSeconds: number;
+ * };
+ *
+ * export function getWhopWebhookConfig(): WhopWebhookConfig | null {
+ *   const secret = process.env.WHOP_WEBHOOK_SECRET?.trim();
+ *
+ *   if (!secret) {
+ *     return null;
+ *   }
+ *
+ *   const rawTolerance = process.env.WHOP_WEBHOOK_TOLERANCE_SECONDS?.trim();
+ *   const parsedTolerance = rawTolerance ? Number(rawTolerance) : 0;
+ *   const toleranceSeconds =
+ *     Number.isInteger(parsedTolerance) && parsedTolerance > 0
+ *       ? parsedTolerance
+ *       : 0;
+ *
+ *   return { secret, toleranceSeconds };
+ * }
+ */

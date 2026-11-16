@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { getWhopApiConfig } from '@/backend/config/env';
+import { getManualPaymentConfig } from '@/backend/config/env';
 import { logError } from '@/backend/lib/logger';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
 
@@ -15,7 +15,10 @@ export type HealthResult = {
 
 export async function getHealth(): Promise<HealthResult> {
   const checkedAt = new Date().toISOString();
-  const payments = getWhopApiConfig() ? 'configured' : 'unconfigured';
+  const payments =
+    getManualPaymentConfig('PKR') || getManualPaymentConfig('USD')
+      ? 'configured'
+      : 'unconfigured';
   const supabase = createSupabaseServiceRoleClient();
 
   if (!supabase) {

@@ -15,6 +15,39 @@ export type PdfStatus = "pending" | "generating" | "ready" | "failed";
  */
 export type StoreCurrency = "PKR" | "USD";
 
+/** Manual payment options the store owner accepts. */
+export type ManualPaymentMethodId = "bank_transfer" | "jazzcash" | "easypaisa";
+
+export type ManualPaymentMethod = {
+  id: ManualPaymentMethodId;
+  label: string;
+  accountName: string;
+  accountNumber: string;
+  bankName: string | null;
+  iban: string | null;
+  swift: string | null;
+};
+
+export type ManualPaymentConfig = {
+  methods: ManualPaymentMethod[];
+  instructions: string | null;
+  whatsapp: string | null;
+};
+
+export type ManualPaymentStatus = "pending_review" | "approved" | "rejected";
+
+export type ManualPaymentSubmission = {
+  id: string;
+  order_id: string;
+  payment_method: ManualPaymentMethodId;
+  reference: string;
+  note: string | null;
+  status: ManualPaymentStatus;
+  submitted_at: string;
+  reviewed_at: string | null;
+  rejection_reason: string | null;
+};
+
 export type Ebook = {
   id: string;
   title: string;

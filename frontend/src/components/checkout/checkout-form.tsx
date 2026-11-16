@@ -25,7 +25,8 @@ export function CheckoutForm({ ebookId }: CheckoutFormProps) {
           <AlertTitle>Order created</AlertTitle>
           <AlertDescription>
             Your order {state.orderNumber} has been created. Continue to your
-            order page to complete payment securely with Whop.
+            order page to see payment instructions and submit your transaction
+            reference.
           </AlertDescription>
         </Alert>
         <Button render={<Link href={`/orders/${state.orderNumber}`} />}>

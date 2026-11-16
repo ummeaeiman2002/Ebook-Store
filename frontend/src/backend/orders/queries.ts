@@ -9,6 +9,8 @@ import { parseStoreCurrency } from '@/backend/currency/resolver';
 import type {
   AdminAuditLog,
   DownloadLink,
+  ManualPaymentStatus,
+  ManualPaymentSubmission,
   OrderStatus,
   PdfStatus,
   StoreCurrency,
@@ -53,6 +55,13 @@ export type OrderDelivery = {
   hasActiveDownloadLink: boolean;
 };
 
+export type PublicManualPayment = {
+  status: ManualPaymentStatus;
+  reference: string;
+  submittedAt: string;
+  rejectionReason: string | null;
+};
+
 export type OrderLookupResult =
   | {
       status: 'ok';
@@ -60,6 +69,7 @@ export type OrderLookupResult =
       ebook: PublicOrderEbook;
       buyer: PublicOrderBuyer;
       delivery: OrderDelivery;
+      manualPayment: PublicManualPayment | null;
     }
   | { status: 'not-found' }
   | { status: 'unconfigured' }
@@ -84,7 +94,21 @@ type PublicOrderRow = {
   watermark_acknowledged_at: string | null;
   has_download_link: boolean;
   has_active_download_link: boolean;
+  manual_payment_status: string | null;
+  manual_payment_reference: string | null;
+  manual_payment_submitted_at: string | null;
+  manual_payment_rejection_reason: string | null;
 };
+
+function parseManualPaymentStatus(
+  value: string | null,
+): ManualPaymentStatus | null {
+  return value === 'pending_review' ||
+    value === 'approved' ||
+    value === 'rejected'
+    ? value
+    : null;
+}
 
 export const getOrderByNumber = cache(
   async (orderNumber: string): Promise<OrderLookupResult> => {
@@ -152,12 +176,30 @@ export const getOrderByNumber = cache(
         hasDownloadLink: row.has_download_link,
         hasActiveDownloadLink: row.has_active_download_link,
       },
+      manualPayment: (() => {
+        const status = parseManualPaymentStatus(row.manual_payment_status);
+
+        if (
+          !status ||
+          !row.manual_payment_reference ||
+          !row.manual_payment_submitted_at
+        ) {
+          return null;
+        }
+
+        return {
+          status,
+          reference: row.manual_payment_reference,
+          submittedAt: row.manual_payment_submitted_at,
+          rejectionReason: row.manual_payment_rejection_reason,
+        };
+      })(),
     };
   },
 );
 
 const ADMIN_ORDER_LIST_FIELDS =
-  'id,order_number,amount_pkr,amount_usd_cents,currency,status,created_at,buyer:buyers(name,email),ebook:ebooks(title,slug)';
+  'id,order_number,amount_pkr,amount_usd_cents,currency,status,created_at,buyer:buyers(name,email),ebook:ebooks(title,slug),manual_payment_submissions(status)';
 
 export type AdminOrderListItem = {
   id: string;
@@ -169,6 +211,7 @@ export type AdminOrderListItem = {
   created_at: string;
   buyer: { name: string; email: string } | null;
   ebook: { title: string; slug: string } | null;
+  manual_payment_submissions: { status: string }[] | null;
 };
 
 export type AdminOrdersResult =
@@ -291,6 +334,7 @@ export type AdminOrderDetail = {
     updated_at: string;
   } | null;
   links: SafeDownloadLink[];
+  manualPayments: ManualPaymentSubmission[];
   audits: AdminAuditLog[];
 };
 
@@ -363,6 +407,20 @@ export async function getAdminOrderDetail(
     }
   }
 
+  const { data: manualPaymentRows, error: manualPaymentError } = await supabase
+    .from('manual_payment_submissions')
+    .select(
+      'id,order_id,payment_method,reference,note,status,submitted_at,reviewed_at,rejection_reason',
+    )
+    .eq('order_id', orderId)
+    .order('submitted_at', { ascending: false });
+
+  if (manualPaymentError) {
+    logError('Admin manual payment lookup failed', {
+      code: manualPaymentError.code,
+    });
+  }
+
   const entityIds = purchase ? [order.id, purchase.id] : [order.id];
 
   const { data: auditRows, error: auditError } = await supabase
@@ -382,6 +440,8 @@ export async function getAdminOrderDetail(
       order: order as unknown as AdminOrderDetail['order'],
       purchase: (purchase as unknown as AdminOrderDetail['purchase']) ?? null,
       links,
+      manualPayments: (manualPaymentRows ??
+        []) as unknown as ManualPaymentSubmission[],
       audits: (auditRows ?? []) as AdminAuditLog[],
     },
   };

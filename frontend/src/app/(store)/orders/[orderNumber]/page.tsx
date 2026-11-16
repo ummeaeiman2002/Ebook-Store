@@ -17,7 +17,7 @@ import {
 import { getOrderByNumber } from '@/backend/orders/queries';
 import { getClientKey } from '@/backend/http/client-ip';
 import { rateLimit } from '@/backend/rate-limit/memory';
-import { getWhopApiConfig } from '@/backend/config/env';
+import { getManualPaymentConfig } from '@/backend/config/env';
 import { formatOrderAmount, orderChargeAmount } from '@/features/orders/format';
 import { OrderDeliveryPanel } from '@/features/orders/components/order-delivery-panel';
 import { OrderPaymentPanel } from '@/features/orders/components/order-payment-panel';
@@ -46,7 +46,7 @@ function getStatusInfo(status: string) {
       icon: Clock,
       label: 'Pending payment',
       description:
-        'Awaiting payment confirmation. If you just completed payment, refresh this page in a few seconds.',
+        'Pay using the instructions below, then submit your transaction reference. The store owner verifies each payment before your download is unlocked.',
     };
   }
 
@@ -133,11 +133,13 @@ export default async function OrderPage({ params }: OrderPageProps) {
     notFound();
   }
 
-  const { order, ebook, buyer, delivery } = result;
+  const { order, ebook, buyer, delivery, manualPayment } = result;
   const statusInfo = getStatusInfo(order.status);
   const StatusIcon = statusInfo.icon;
-  const paymentConfigured = getWhopApiConfig() !== null;
   const charge = orderChargeAmount(order);
+  const manualPaymentConfig = getManualPaymentConfig(
+    charge?.currency ?? order.currency,
+  );
 
   return (
     <main id="main-content" className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6">
@@ -158,7 +160,8 @@ export default async function OrderPage({ params }: OrderPageProps) {
             <CardHeader>
               <CardTitle>Payment</CardTitle>
               <CardDescription>
-                Complete checkout to unlock your personalized copy.
+                Pay the store owner directly, then submit your transaction
+                reference for verification.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -166,7 +169,8 @@ export default async function OrderPage({ params }: OrderPageProps) {
                 orderNumber={order.order_number}
                 currency={charge?.currency ?? order.currency}
                 amount={charge?.amount ?? 0}
-                paymentConfigured={paymentConfigured && charge !== null}
+                config={charge === null ? null : manualPaymentConfig}
+                submission={manualPayment}
               />
             </CardContent>
           </Card>
@@ -242,9 +246,9 @@ export default async function OrderPage({ params }: OrderPageProps) {
             <CardTitle>What happens next</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm text-muted-foreground">
-            <p>1. Pay securely through Whop. Payment is confirmed on our server by a signed notification from Whop.</p>
-            <p>2. After confirmation, your name and mobile number will be printed on every page of a personalized PDF.</p>
-            <p>3. A secure, 10-minute download link will be issued. If it expires, contact the store owner for reissue.</p>
+            <p>1. Transfer the exact amount using any listed bank or wallet account, then submit the transaction reference on this page.</p>
+            <p>2. The store owner verifies the payment. Only then is the order marked paid and your personalized PDF prepared.</p>
+            <p>3. After verification, your name and mobile number are printed on every page and a secure, 10-minute download link is issued.</p>
           </CardContent>
         </Card>
 

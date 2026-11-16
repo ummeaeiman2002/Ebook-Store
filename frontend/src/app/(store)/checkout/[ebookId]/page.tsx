@@ -151,8 +151,9 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              Payment is handled securely by Whop. Your order stays pending
-              until Whop confirms payment with a signed server notification.
+              After creating your order, you will get bank transfer / JazzCash /
+              Easypaisa instructions. Your order stays pending until the store
+              owner verifies your payment.
             </p>
           </CardContent>
         </Card>

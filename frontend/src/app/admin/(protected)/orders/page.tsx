@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { AlertCircle, ReceiptText, Search } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -210,8 +211,13 @@ export default async function AdminOrdersPage({
                       <td className="px-4 py-3 whitespace-nowrap">
                         {formatOrderAmount(order)}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="space-y-1 px-4 py-3">
                         <OrderStatusBadge status={order.status} />
+                        {order.manual_payment_submissions?.some(
+                          (submission) => submission.status === 'pending_review',
+                        ) && (
+                          <Badge variant="secondary">Proof submitted</Badge>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <Button

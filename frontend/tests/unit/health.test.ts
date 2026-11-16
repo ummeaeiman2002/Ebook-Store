@@ -26,8 +26,11 @@ function fakeDbClient(error: { code: string } | null) {
 const originalEnv = { ...process.env };
 
 beforeEach(() => {
-  delete process.env.WHOP_API_KEY;
-  delete process.env.WHOP_COMPANY_ID;
+  delete process.env.MANUAL_PAYMENT_ENABLED;
+  delete process.env.MANUAL_PAYMENT_ACCOUNT_NAME;
+  delete process.env.MANUAL_PAYMENT_ACCOUNT_NUMBER;
+  delete process.env.MANUAL_PAYMENT_JAZZCASH_NUMBER;
+  delete process.env.MANUAL_PAYMENT_EASYPAISA_NUMBER;
   delete process.env.NEXT_PUBLIC_APP_URL;
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   delete process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -80,8 +83,8 @@ describe('getHealth', () => {
   });
 
   it('reports ok when the database and payments are configured', async () => {
-    process.env.WHOP_API_KEY = 'whop-key';
-    process.env.WHOP_COMPANY_ID = 'whop-company';
+    process.env.MANUAL_PAYMENT_ACCOUNT_NAME = 'Store Owner';
+    process.env.MANUAL_PAYMENT_ACCOUNT_NUMBER = '03001234567';
     process.env.NEXT_PUBLIC_APP_URL = 'https://example.com';
 
     vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(
