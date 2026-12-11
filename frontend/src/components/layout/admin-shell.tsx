@@ -45,7 +45,7 @@ export function AdminShell({ children }: AdminShellProps) {
               <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                 <BookOpen className="size-4" aria-hidden="true" />
               </span>
-              <span className="text-sm">Ebook Store</span>
+              <span className="text-sm">Huma Qureshi Ebooks</span>
             </Link>
             <Badge variant="secondary">Admin</Badge>
           </div>

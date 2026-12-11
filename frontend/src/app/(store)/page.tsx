@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -71,17 +72,27 @@ export default function StoreHomePage() {
         />
         <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:items-center lg:py-24">
           <div className="space-y-6">
+            <Image
+              src="/logo-primary.png"
+              alt="Huma Qureshi Ebooks"
+              width={440}
+              height={165}
+              className="h-auto w-full max-w-md rounded-xl"
+              priority
+            />
             <Badge variant="secondary" className="gap-1.5">
               <ShieldCheck className="size-3.5" aria-hidden="true" />
-              Secure direct sales
+              Huma Qureshi Ebooks
             </Badge>
             <div className="space-y-4">
-              <h1 className="max-w-2xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl">
-                A safer way to buy ebooks directly from the author.
+              <h1 className="max-w-2xl text-balance font-serif text-4xl font-bold tracking-tight sm:text-5xl">
+                Urdu novels, now as ebooks.
               </h1>
               <p className="max-w-xl text-pretty text-base text-muted-foreground sm:text-lg">
-                Browse the catalog, complete a secure payment, and receive a
-                personalized copy once payment is confirmed.
+                Buy Huma Qureshi&apos;s complete Urdu novels as ebooks. Pay
+                securely by card or JazzCash and receive your own personalized
+                PDF, watermarked with your name, right after payment is
+                confirmed.
               </p>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row">
@@ -136,7 +147,7 @@ export default function StoreHomePage() {
 
       <section className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
         <div className="space-y-2">
-          <h2 className="text-2xl font-semibold tracking-tight">
+          <h2 className="font-serif text-2xl font-bold tracking-tight">
             Built around buyer privacy
           </h2>
           <p className="max-w-2xl text-sm text-muted-foreground">

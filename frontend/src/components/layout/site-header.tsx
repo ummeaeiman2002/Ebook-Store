@@ -1,8 +1,9 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -27,12 +28,24 @@ export function SiteHeader({ actions }: { actions?: React.ReactNode }) {
         <Link
           href="/"
           className="flex shrink-0 items-center gap-2 rounded-lg font-semibold tracking-tight outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          aria-label="Ebook Store home"
+          aria-label="Huma Qureshi Ebooks home"
         >
-          <span className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <BookOpen className="size-5" aria-hidden="true" />
+          <Image
+            src="/logo-mark.png"
+            alt=""
+            width={40}
+            height={40}
+            className="size-10 rounded-full"
+            priority
+          />
+          <span className="leading-tight">
+            <span className="block font-serif text-base font-bold">
+              Huma Qureshi
+            </span>
+            <span className="block text-[0.65rem] font-semibold tracking-[0.3em] text-primary">
+              EBOOKS
+            </span>
           </span>
-          <span className="text-base">Ebook Store</span>
         </Link>
 
         <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
