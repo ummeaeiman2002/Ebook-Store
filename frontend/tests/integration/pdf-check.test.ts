@@ -63,6 +63,31 @@ describe('PDF identity extraction (Check PDF)', () => {
     expect(identity.foundInPageText).toBe(false);
   });
 
+  it('caps page scanning on very long documents (untrusted input)', async () => {
+    const pdfDoc = await PDFDocument.create();
+    const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+    for (let i = 0; i < 60; i += 1) {
+      const page = pdfDoc.addPage([595, 842]);
+      page.drawText(`Filler page ${i}`, { x: 50, y: 780, size: 12, font });
+    }
+    // Identity planted beyond the scan cap must not be reached, and
+    // extraction must still complete normally.
+    const last = pdfDoc.getPage(59);
+    last.drawText('ES-0123456789ABCDEF buyer@example.com', {
+      x: 50,
+      y: 700,
+      size: 12,
+      font,
+    });
+    const bytes = await pdfDoc.save();
+
+    const identity = await extractPdfIdentity(bytes);
+
+    expect(identity.pageCount).toBe(60);
+    expect(identity.orderNumbers).toEqual([]);
+    expect(identity.emails).toEqual([]);
+  });
+
   it('reports no identity for a plain PDF', async () => {
     const identity = await extractPdfIdentity(await createStoryPdf());
 

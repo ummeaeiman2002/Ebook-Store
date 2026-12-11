@@ -11,6 +11,38 @@ import {
 
 import { WATERMARK_WARNING } from './constants';
 
+/**
+ * pdf-lib standard fonts only encode WinAnsi characters; drawText
+ * throws on anything else (e.g. an Urdu ebook title or a buyer email
+ * with non-Latin letters), which would break PDF generation for that
+ * buyer. Replace unencodable characters and control characters with
+ * safe equivalents so personalization can never fail on buyer input.
+ */
+const WINANSI_EXTRA = new Set([
+  0x20ac, 0x2013, 0x2014, 0x2018, 0x2019, 0x201c, 0x201d, 0x2026, 0x2022,
+  0x0152, 0x0153, 0x0160, 0x0161, 0x0178, 0x017d, 0x017e, 0x0192, 0x02c6,
+  0x02dc, 0x2020, 0x2021, 0x2030, 0x2039, 0x203a, 0x2122,
+]);
+
+export function sanitizePdfText(text: string): string {
+  let out = '';
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code >= 0x20 && code <= 0x7e) {
+      out += ch;
+    } else if (code >= 0xa0 && code <= 0xff) {
+      out += ch;
+    } else if (WINANSI_EXTRA.has(code)) {
+      out += ch;
+    } else if (code === 0x09 || code === 0x0a || code === 0x0d) {
+      out += ' ';
+    } else {
+      out += '?';
+    }
+  }
+  return out;
+}
+
 function clamp(value: number, min: number, max: number): number {
   if (value < min) return min;
   if (value > max) return max;
@@ -53,8 +85,9 @@ export type PdfIdentityMetadata = {
 function stampWatermarkOnPage(
   page: PDFPage,
   font: PDFFont,
-  watermarkLines: string[],
+  rawWatermarkLines: string[],
 ): void {
+  const watermarkLines = rawWatermarkLines.map(sanitizePdfText);
   const { width, height } = page.getSize();
   const rotation = page.getRotation();
 
@@ -160,8 +193,8 @@ function stampFooterWarning(
   });
 }
 
-function wrapText(text: string, font: PDFFont, fontSize: number, maxWidth: number): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
+function wrapText(rawText: string, font: PDFFont, fontSize: number, maxWidth: number): string[] {
+  const words = sanitizePdfText(rawText).split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let current = '';
 
@@ -184,12 +217,13 @@ function wrapText(text: string, font: PDFFont, fontSize: number, maxWidth: numbe
 
 function drawCenteredText(
   page: PDFPage,
-  text: string,
+  rawText: string,
   y: number,
   font: PDFFont,
   fontSize: number,
   color = rgb(0.1, 0.1, 0.1),
 ): void {
+  const text = sanitizePdfText(rawText);
   const { width } = page.getSize();
   const textWidth = font.widthOfTextAtSize(text, fontSize);
   page.drawText(text, {
@@ -242,7 +276,8 @@ function drawLicensePage(
     ['Purchase date', license.purchaseDate],
   ];
 
-  for (const [label, value] of details) {
+  for (const [label, rawValue] of details) {
+    const value = sanitizePdfText(rawValue);
     const labelWidth = boldFont.widthOfTextAtSize(`${label}: `, 12);
     const valueWidth = font.widthOfTextAtSize(value, 12);
     const startX = width / 2 - (labelWidth + valueWidth) / 2;
@@ -270,18 +305,24 @@ function drawLicensePage(
   stampFooterWarning(page, font, { width, height });
 }
 
+function stripControlChars(text: string): string {
+  // Metadata strings must never carry raw control characters from
+  // buyer input; keep printable text (metadata itself is unicode-safe).
+  return text.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 300);
+}
+
 function applyIdentityMetadata(pdfDoc: PDFDocument, metadata: PdfIdentityMetadata): void {
   // Hidden identity: survives even if the visible watermark is cropped
   // or patched out of a leaked copy, so the store owner can trace it
   // with the admin "Check PDF" tool.
-  pdfDoc.setTitle(metadata.ebookTitle);
+  pdfDoc.setTitle(stripControlChars(metadata.ebookTitle));
   pdfDoc.setAuthor('Huma Qureshi Ebooks');
   pdfDoc.setSubject(
-    `Licensed copy. Order ${metadata.orderNumber}. Buyer ${metadata.buyerEmail}.`,
+    `Licensed copy. Order ${stripControlChars(metadata.orderNumber)}. Buyer ${stripControlChars(metadata.buyerEmail)}.`,
   );
   pdfDoc.setKeywords([
-    metadata.orderNumber,
-    metadata.buyerEmail,
+    stripControlChars(metadata.orderNumber),
+    stripControlChars(metadata.buyerEmail),
     'licensed-copy',
     'huma-qureshi-ebooks',
   ]);

@@ -120,7 +120,7 @@ export async function POST(request: Request) {
       .maybeSingle(),
     serviceClient
       .from('ebooks')
-      .select('title,pdf_path')
+      .select('title,pdf_path,release_at')
       .eq('id', purchase.ebook_id)
       .maybeSingle(),
   ]);
@@ -149,6 +149,22 @@ export async function POST(request: Request) {
       { error: 'Purchase is not confirmed. Download links are locked.' },
       { status: 403 },
     );
+  }
+
+  // Pre-order guard (defense in depth alongside the buyer delivery
+  // guard): never generate or issue a pre-order PDF before release,
+  // even through the admin reissue path.
+  if (ebook.release_at) {
+    const release = new Date(ebook.release_at).getTime();
+    if (Number.isFinite(release) && release > Date.now()) {
+      return NextResponse.json(
+        {
+          error:
+            'This ebook is still on pre-order. Download links unlock on the release date.',
+        },
+        { status: 409 },
+      );
+    }
   }
 
   if (!purchase.watermark_acknowledged_at) {

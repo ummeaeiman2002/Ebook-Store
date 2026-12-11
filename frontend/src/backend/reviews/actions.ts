@@ -79,15 +79,13 @@ export async function submitReviewAction(
           : 'Thank you. Your review was sent and will appear after the store owner approves it.',
       };
     case 'order-not-found':
-      return {
-        status: 'error',
-        message: 'We could not find this order. Check the order number and try again.',
-      };
     case 'email-mismatch':
+      // One generic message: distinct answers would confirm whether an
+      // order number exists to anyone probing with guessed numbers.
       return {
         status: 'error',
         message:
-          'This email does not match the email used for this order. Enter the checkout email and try again.',
+          'We could not verify this order. Check the order number and the checkout email, then try again.',
       };
     case 'not-paid':
       return {

@@ -42,6 +42,13 @@ function decodePdfTextOperators(content: string): string {
   });
 }
 
+// A suspect PDF is untrusted input: cap decompression and scanning so
+// a crafted file (zip-bomb stream, thousands of pages) cannot exhaust
+// server memory while the owner checks it.
+const MAX_STREAM_BYTES = 8 * 1024 * 1024;
+const MAX_PAGES_SCANNED = 25;
+const MAX_TEXT_CHARS = 2_000_000;
+
 function readPageText(pdfDoc: PDFDocument, pageIndex: number): string {
   const contents = pdfDoc.getPage(pageIndex).node.Contents();
 
@@ -64,7 +71,9 @@ function readPageText(pdfDoc: PDFDocument, pageIndex: number): string {
 
       if (filter?.toString() === '/FlateDecode') {
         try {
-          return inflateSync(bytes).toString('latin1');
+          return inflateSync(bytes, {
+            maxOutputLength: MAX_STREAM_BYTES,
+          }).toString('latin1');
         } catch {
           return '';
         }
@@ -122,8 +131,13 @@ export async function extractPdfIdentity(
   // license page is first, so this normally stops immediately.
   let pageText = '';
   const pageCount = pdfDoc.getPageCount();
-  for (let i = 0; i < pageCount; i += 1) {
+  const scanLimit = Math.min(pageCount, MAX_PAGES_SCANNED);
+  for (let i = 0; i < scanLimit; i += 1) {
     pageText += `\n${readPageText(pdfDoc, i)}`;
+    if (pageText.length > MAX_TEXT_CHARS) {
+      pageText = pageText.slice(0, MAX_TEXT_CHARS);
+      break;
+    }
     const soFar = findIdentifiers(pageText);
     if (soFar.orderNumbers.length > 0 && soFar.emails.length > 0) {
       break;

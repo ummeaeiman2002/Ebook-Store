@@ -11,7 +11,11 @@ import { describe, expect, it } from 'vitest';
 
 import { WATERMARK_WARNING } from '@/backend/pdf-generation/constants';
 import { buildWatermarkLines } from '@/backend/pdf-generation/service';
-import { applyWatermark, personalizePdf } from '@/backend/pdf-generation/watermark';
+import {
+  applyWatermark,
+  personalizePdf,
+  sanitizePdfText,
+} from '@/backend/pdf-generation/watermark';
 
 function readPageContent(pdfDoc: PDFDocument, pageIndex: number): string {
   const contents = pdfDoc.getPage(pageIndex).node.Contents();
@@ -60,6 +64,35 @@ async function createTwoPagePdf(): Promise<Uint8Array> {
 }
 
 describe('PDF watermarking', () => {
+  it('sanitizes text the standard PDF font cannot encode', () => {
+    expect(sanitizePdfText('buyer@example.com')).toBe('buyer@example.com');
+    expect(sanitizePdfText('عشقِ زارون')).toMatch(/^[? ]+$/);
+    expect(sanitizePdfText('a\u0000b\nc')).toBe('a?b c');
+    expect(sanitizePdfText('It’s fine…')).toBe('It’s fine…');
+  });
+
+  it('personalizes a PDF with an Urdu title and unicode email without failing', async () => {
+    const source = await createTwoPagePdf();
+    const output = await personalizePdf(source, {
+      watermarkLines: buildWatermarkLines(
+        'Test Buyer',
+        '03001234567',
+        'ayesha.خان@example.com',
+      ),
+      license: {
+        ebookTitle: 'عشقِ زارون',
+        buyerEmail: 'ayesha.خان@example.com',
+        buyerMobile: '03001234567',
+        orderNumber: 'ES-0123456789ABCDEF',
+        purchaseDate: '12 December 2026',
+      },
+    });
+
+    const result = await PDFDocument.load(output);
+    expect(result.getPageCount()).toBe(3);
+    expect(result.getSubject()).toContain('ES-0123456789ABCDEF');
+  });
+
   it('builds watermark lines with email and mobile only (no name)', () => {
     expect(
       buildWatermarkLines('  Test   Buyer ', ' 03001234567 ', ' buyer@example.com '),

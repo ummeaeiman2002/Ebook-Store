@@ -28,9 +28,12 @@ function fakeDiscount(overrides: Partial<DiscountCode> = {}): DiscountCode {
   };
 }
 
-function discountLookupClient(discount: DiscountCode | null) {
+function discountLookupClient(
+  discount: DiscountCode | null,
+  pendingOrders = 0,
+) {
   const client = {
-    from() {
+    from(table: string) {
       const builder = {
         select() {
           return builder;
@@ -40,6 +43,15 @@ function discountLookupClient(discount: DiscountCode | null) {
         },
         async maybeSingle() {
           return { data: discount, error: null };
+        },
+        then(
+          resolve: (value: { count: number; error: null }) => void,
+        ) {
+          // Awaited directly by the pending-orders count query.
+          resolve({
+            count: table === 'orders' ? pendingOrders : 0,
+            error: null,
+          });
         },
       };
       return builder;
@@ -58,6 +70,13 @@ describe('discount math', () => {
   it('never produces a negative total', () => {
     expect(computeDiscountedAmount(100, 90).total).toBe(10);
     expect(computeDiscountedAmount(0, 50)).toEqual({ discount: 0, total: 0 });
+  });
+
+  it('never rounds a paid price down to a zero total', () => {
+    // 5 units at 90% off rounds to a 5-unit discount; the total must
+    // floor at 1 so a payment provider never sees a zero charge.
+    expect(computeDiscountedAmount(5, 90)).toEqual({ discount: 4, total: 1 });
+    expect(computeDiscountedAmount(1, 90)).toEqual({ discount: 0, total: 1 });
   });
 
   it('normalizes codes case-insensitively', () => {
@@ -112,6 +131,24 @@ describe('discount validation', () => {
         { code: 'EID20', ebookId: 'ebook-1', now: NOW },
       )).status,
     ).toBe('wrong-ebook');
+  });
+
+  it('counts pending orders holding the code toward max uses', async () => {
+    // 3 paid uses + 2 pending orders fill a max of 5: new checkouts
+    // must not oversell the cap while those orders race to pay.
+    expect(
+      (await validateDiscountCode(
+        discountLookupClient(fakeDiscount({ max_uses: 5, uses_count: 3 }), 2),
+        { code: 'EID20', ebookId: 'ebook-1', now: NOW },
+      )).status,
+    ).toBe('exhausted');
+
+    expect(
+      (await validateDiscountCode(
+        discountLookupClient(fakeDiscount({ max_uses: 5, uses_count: 3 }), 1),
+        { code: 'EID20', ebookId: 'ebook-1', now: NOW },
+      )).status,
+    ).toBe('ok');
   });
 });
 

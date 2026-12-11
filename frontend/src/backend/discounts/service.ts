@@ -43,7 +43,15 @@ export function computeDiscountedAmount(
   const safeAmount = Math.max(0, Math.trunc(amount));
   const safePercent = Math.min(90, Math.max(0, Math.trunc(percentOff)));
   const discount = Math.round((safeAmount * safePercent) / 100);
-  return { discount, total: Math.max(0, safeAmount - discount) };
+  // A paid ebook must never total 0: rounding a tiny amount at 90% off
+  // could otherwise produce a zero-charge order that payment providers
+  // reject (and a JazzCash proof of 0 would be meaningless). Floor the
+  // total at 1 unit (1 PKR / 1 cent) for any non-zero price.
+  const total =
+    safeAmount > 0
+      ? Math.max(1, safeAmount - discount)
+      : Math.max(0, safeAmount - discount);
+  return { discount: safeAmount - total, total };
 }
 
 export type DiscountValidation =
@@ -105,6 +113,30 @@ export async function validateDiscountCode(
     return { status: 'exhausted' };
   }
 
+  if (discount.max_uses !== null) {
+    // Pending orders already hold this code at the discounted price.
+    // Count them toward the cap so a "first 50 buyers" code cannot be
+    // oversold by many unpaid checkouts racing to pay at once; the
+    // atomic increment on payment remains the final backstop. Pending
+    // orders expire after 7 days, so stale holds free up on their own.
+    const { count, error: pendingError } = await supabase
+      .from('orders')
+      .select('id', { count: 'exact', head: true })
+      .eq('discount_code_id', discount.id)
+      .eq('status', 'pending_payment');
+
+    if (pendingError) {
+      logError('Discount validate: pending count failed', {
+        code: pendingError.code,
+      });
+      return { status: 'error' };
+    }
+
+    if (discount.uses_count + (count ?? 0) >= discount.max_uses) {
+      return { status: 'exhausted' };
+    }
+  }
+
   if (discount.ebook_id !== null && discount.ebook_id !== input.ebookId) {
     return { status: 'wrong-ebook' };
   }
@@ -125,16 +157,16 @@ export function isDiscountExpired(
 
 export function discountErrorMessage(status: DiscountValidation['status']): string {
   switch (status) {
-    case 'not-found':
-      return 'This discount code is not valid.';
-    case 'inactive':
-      return 'This discount code is not active.';
     case 'expired':
       return 'This discount code has expired.';
     case 'exhausted':
       return 'This discount code has reached its usage limit.';
+    case 'not-found':
+    case 'inactive':
     case 'wrong-ebook':
-      return 'This discount code does not apply to this ebook.';
+      // One generic message: distinct answers would let anyone probe
+      // which codes exist, are switched off, or belong to other ebooks.
+      return 'This discount code is not valid for this ebook.';
     default:
       return 'We could not check this discount code. Please try again.';
   }
