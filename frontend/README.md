@@ -58,7 +58,11 @@ private download links are in scope.
   Pakistan-only; international visitors pay by card in USD; unknown geo
   fails closed in production), buyer-email second factor for delivery and
   payment proofs, one-time download links, and checkout identity
-  snapshots. Apply migrations `0010`, `0011`, and `0012`. Live
+  snapshots. Personalized PDFs also carry a license page naming the
+  buyer, hidden order/buyer identity in the PDF metadata, and download
+  activity logging (time + IP, admin-visible); the admin "Check PDF"
+  page traces a suspect PDF back to its order. Apply migrations
+  `0010`, `0011`, `0012`, and `0013`. Live
   verification needs a Polar sandbox account and a configured Supabase
   project.
 
@@ -121,6 +125,7 @@ be exposed with a `NEXT_PUBLIC_` prefix.
    - `supabase/migrations/0010_payment_proof_screenshot.sql`
    - `supabase/migrations/0011_polar_payments.sql`
    - `supabase/migrations/0012_security_hardening.sql`
+   - `supabase/migrations/0013_download_logging.sql`
 4. Create an admin user in Supabase Dashboard > Authentication > Users >
    Add user. Enter the admin email and a strong password, and enable
    Auto Confirm so the account can sign in immediately. Then copy the

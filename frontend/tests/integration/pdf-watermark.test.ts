@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import { WATERMARK_WARNING } from '@/backend/pdf-generation/constants';
 import { buildWatermarkLines } from '@/backend/pdf-generation/service';
-import { applyWatermark } from '@/backend/pdf-generation/watermark';
+import { applyWatermark, personalizePdf } from '@/backend/pdf-generation/watermark';
 
 function readPageContent(pdfDoc: PDFDocument, pageIndex: number): string {
   const contents = pdfDoc.getPage(pageIndex).node.Contents();
@@ -95,5 +95,56 @@ describe('PDF watermarking', () => {
       // appears in the text matrix of the watermark lines.
       expect(content).toContain('0.866025');
     }
+  });
+
+  it('personalizes with a license page first and hidden identity metadata', async () => {
+    const source = await createTwoPagePdf();
+    const watermarkLines = buildWatermarkLines(
+      'Test Buyer',
+      '03001234567',
+      'buyer@example.com',
+    );
+
+    const output = await personalizePdf(source, {
+      watermarkLines,
+      license: {
+        ebookTitle: 'Haraa Junoon',
+        buyerEmail: 'buyer@example.com',
+        buyerMobile: '03001234567',
+        orderNumber: 'ES-0123456789ABCDEF',
+        purchaseDate: '12 December 2026',
+      },
+    });
+    const result = await PDFDocument.load(output);
+
+    // License page inserted before the two story pages.
+    expect(result.getPageCount()).toBe(3);
+
+    const licenseContent = readPageContent(result, 0);
+    expect(licenseContent).toContain('Huma Qureshi Ebooks');
+    expect(licenseContent).toContain('Licensed Copy');
+    expect(licenseContent).toContain('Haraa Junoon');
+    expect(licenseContent).toContain('buyer@example.com');
+    expect(licenseContent).toContain('03001234567');
+    expect(licenseContent).toContain('ES-0123456789ABCDEF');
+    expect(licenseContent).toContain('12 December 2026');
+    // No diagonal watermark on the license page.
+    expect(licenseContent).not.toContain('0.866025');
+
+    // Story pages keep the diagonal watermark and warning.
+    for (let index = 1; index < result.getPageCount(); index += 1) {
+      const content = readPageContent(result, index);
+      expect(content).toContain('buyer@example.com');
+      expect(content).toContain('03001234567');
+      expect(content).toContain(WATERMARK_WARNING);
+      expect(content).toContain('0.866025');
+    }
+
+    // Hidden identity survives in document metadata.
+    expect(result.getTitle()).toBe('Haraa Junoon');
+    expect(result.getSubject()).toContain('ES-0123456789ABCDEF');
+    expect(result.getSubject()).toContain('buyer@example.com');
+    expect(result.getKeywords()).toContain('ES-0123456789ABCDEF');
+    expect(result.getKeywords()).toContain('buyer@example.com');
   });
 });

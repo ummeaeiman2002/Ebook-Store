@@ -432,7 +432,10 @@ export default async function AdminOrderDetailPage({
                             Status
                           </th>
                           <th scope="col" className="px-3 py-2 font-medium">
-                            Last used
+                            Downloaded
+                          </th>
+                          <th scope="col" className="px-3 py-2 font-medium">
+                            IP address
                           </th>
                         </tr>
                       </thead>
@@ -452,7 +455,10 @@ export default async function AdminOrderDetailPage({
                               />
                             </td>
                             <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
-                              {formatDateTime(link.last_used_at)}
+                              {formatDateTime(link.downloaded_at ?? link.last_used_at)}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                              {link.downloaded_ip ?? '—'}
                             </td>
                           </tr>
                         ))}

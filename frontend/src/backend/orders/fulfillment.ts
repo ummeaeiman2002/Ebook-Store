@@ -54,7 +54,9 @@ export async function prepareBuyerDelivery(
 ): Promise<PrepareDeliveryResult> {
   const { data: order, error: orderError } = await supabase
     .from('orders')
-    .select('id,status,ebook_id,buyer_id,buyer_name_snapshot,buyer_mobile_snapshot')
+    .select(
+      'id,order_number,status,ebook_id,buyer_id,buyer_name_snapshot,buyer_mobile_snapshot,created_at',
+    )
     .eq('id', orderId)
     .maybeSingle();
 
@@ -80,7 +82,7 @@ export async function prepareBuyerDelivery(
         .maybeSingle(),
       supabase
         .from('ebooks')
-        .select('pdf_path')
+        .select('title,pdf_path')
         .eq('id', order.ebook_id)
         .maybeSingle(),
     ]);
@@ -176,6 +178,13 @@ export async function prepareBuyerDelivery(
       buyerName: parsedBuyer.data.name,
       buyerMobile: parsedBuyer.data.mobile,
       buyerEmail: parsedBuyer.data.email,
+      orderNumber: order.order_number,
+      ebookTitle: ebook.title,
+      purchaseDate: new Date(order.created_at).toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }),
       sourcePdfPath: ebook.pdf_path,
     });
 

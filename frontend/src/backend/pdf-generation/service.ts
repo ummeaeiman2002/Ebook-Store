@@ -5,7 +5,7 @@ import { createHash } from 'crypto';
 import { logError } from '@/backend/lib/logger';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { applyWatermark } from './watermark';
+import { personalizePdf } from './watermark';
 
 const EBOOKS_BUCKET = 'ebooks';
 const PURCHASES_BUCKET = 'purchases';
@@ -35,6 +35,9 @@ export async function generatePersonalizedPdf(args: {
   buyerName: string;
   buyerMobile: string;
   buyerEmail: string;
+  orderNumber: string;
+  ebookTitle: string;
+  purchaseDate: string;
   sourcePdfPath: string | null;
 }): Promise<GeneratePersonalizedPdfResult> {
   if (!args.sourcePdfPath) {
@@ -58,7 +61,16 @@ export async function generatePersonalizedPdf(args: {
       args.buyerMobile,
       args.buyerEmail,
     );
-    const watermarkedBytes = await applyWatermark(inputBytes, watermarkLines);
+    const watermarkedBytes = await personalizePdf(inputBytes, {
+      watermarkLines,
+      license: {
+        ebookTitle: args.ebookTitle,
+        buyerEmail: args.buyerEmail,
+        buyerMobile: args.buyerMobile,
+        orderNumber: args.orderNumber,
+        purchaseDate: args.purchaseDate,
+      },
+    });
 
     const hash = createHash('sha256').update(watermarkedBytes).digest('hex').slice(0, 16);
     const filename = args.purchaseId + '-' + hash + '.pdf';
@@ -89,6 +101,9 @@ export async function generatePersonalizedPdfWithServiceRole(args: {
   buyerName: string;
   buyerMobile: string;
   buyerEmail: string;
+  orderNumber: string;
+  ebookTitle: string;
+  purchaseDate: string;
   sourcePdfPath: string | null;
 }): Promise<GeneratePersonalizedPdfResult> {
   const supabase = createSupabaseServiceRoleClient();

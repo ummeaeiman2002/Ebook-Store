@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   BookOpen,
   Download,
+  FileSearch,
   LayoutDashboard,
   Library,
   LogOut,
@@ -24,6 +25,7 @@ const adminNavigation = [
   { href: "/admin/orders", label: "Orders", icon: ReceiptText },
   { href: "/admin/buyers", label: "Buyers", icon: Users },
   { href: "/admin/downloads", label: "Downloads", icon: Download },
+  { href: "/admin/check-pdf", label: "Check PDF", icon: FileSearch },
 ];
 
 type AdminShellProps = {

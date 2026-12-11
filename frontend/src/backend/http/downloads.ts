@@ -140,7 +140,17 @@ export async function GET(
   const nowIso = new Date().toISOString();
   const { data: consumed, error: consumeError } = await supabase
     .from('download_links')
-    .update({ revoked_at: nowIso, last_used_at: nowIso })
+    .update({
+      revoked_at: nowIso,
+      last_used_at: nowIso,
+      // Download activity log (admin-visible): when the file was
+      // actually downloaded and from where, so suspicious patterns
+      // (e.g. a link used from an unexpected network) are visible.
+      downloaded_at: nowIso,
+      downloaded_ip: clientKey === 'unknown' ? null : clientKey,
+      downloaded_user_agent:
+        request.headers.get('user-agent')?.slice(0, 300) ?? null,
+    })
     .eq('id', link.id)
     .is('revoked_at', null)
     .select('id')

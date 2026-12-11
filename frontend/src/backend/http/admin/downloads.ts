@@ -110,7 +110,7 @@ export async function POST(request: Request) {
   ] = await Promise.all([
     serviceClient
       .from('orders')
-      .select('status,buyer_name_snapshot,buyer_mobile_snapshot')
+      .select('order_number,status,buyer_name_snapshot,buyer_mobile_snapshot,created_at')
       .eq('id', purchase.order_id)
       .maybeSingle(),
     serviceClient
@@ -120,7 +120,7 @@ export async function POST(request: Request) {
       .maybeSingle(),
     serviceClient
       .from('ebooks')
-      .select('pdf_path')
+      .select('title,pdf_path')
       .eq('id', purchase.ebook_id)
       .maybeSingle(),
   ]);
@@ -183,6 +183,13 @@ export async function POST(request: Request) {
       buyerName: order.buyer_name_snapshot ?? buyer.name,
       buyerMobile: order.buyer_mobile_snapshot ?? buyer.mobile,
       buyerEmail: buyer.email,
+      orderNumber: order.order_number,
+      ebookTitle: ebook.title,
+      purchaseDate: new Date(order.created_at).toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }),
       sourcePdfPath: ebook.pdf_path,
     });
 

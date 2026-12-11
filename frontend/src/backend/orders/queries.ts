@@ -401,7 +401,7 @@ export async function getAdminOrderDetail(
     const { data: linkRows, error: linkError } = await supabase
       .from('download_links')
       .select(
-        'id,purchase_id,expires_at,revoked_at,created_by,last_used_at,created_at',
+        'id,purchase_id,expires_at,revoked_at,created_by,last_used_at,downloaded_at,downloaded_ip,downloaded_user_agent,created_at',
       )
       .eq('purchase_id', purchase.id)
       .order('created_at', { ascending: false });

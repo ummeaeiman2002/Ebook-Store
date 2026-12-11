@@ -130,6 +130,9 @@ export type DownloadLink = {
   revoked_at: string | null;
   created_by: string | null;
   last_used_at: string | null;
+  downloaded_at: string | null;
+  downloaded_ip: string | null;
+  downloaded_user_agent: string | null;
   created_at: string;
 };
 
