@@ -42,6 +42,8 @@ export type ManualPaymentSubmission = {
   payment_method: ManualPaymentMethodId;
   reference: string;
   note: string | null;
+  /** Private storage path of the buyer's payment screenshot, if any. */
+  screenshot_path: string | null;
   status: ManualPaymentStatus;
   submitted_at: string;
   reviewed_at: string | null;
@@ -60,6 +62,10 @@ export type Ebook = {
   status: EbookStatus;
   created_at: string;
   updated_at: string;
+  /** Polar product mirroring this ebook's USD price, created on demand. */
+  polar_product_id?: string | null;
+  polar_price_id?: string | null;
+  polar_price_amount_cents?: number | null;
 };
 
 export type PublishedEbook = Pick<
@@ -97,6 +103,11 @@ export type Order = {
   status: OrderStatus;
   created_at: string;
   updated_at: string;
+  polar_checkout_id?: string | null;
+  polar_checkout_url?: string | null;
+  polar_checkout_expires_at?: string | null;
+  /** Verified Polar order id that paid this order, if any. */
+  polar_order_id?: string | null;
 };
 
 export type Purchase = {

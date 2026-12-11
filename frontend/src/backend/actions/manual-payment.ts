@@ -2,10 +2,12 @@
 
 import { headers } from 'next/headers';
 
+import { detectRequestCountry } from '@/backend/currency/resolver';
 import { getClientKey } from '@/backend/http/client-ip';
 import { submitManualPayment } from '@/backend/payments/manual/service';
 import {
   submitManualPaymentSchema,
+  validateScreenshotFile,
   type SubmitManualPaymentInput,
 } from '@/backend/payments/manual/validation';
 import { rateLimit } from '@/backend/rate-limit/memory';
@@ -16,7 +18,7 @@ export type ManualPaymentFormState =
   | {
       status: 'field-error';
       fieldErrors: Partial<
-        Record<'paymentMethod' | 'reference' | 'note', string>
+        Record<'paymentMethod' | 'reference' | 'note' | 'screenshot', string>
       >;
     }
   | { status: 'error'; message: string }
@@ -24,16 +26,19 @@ export type ManualPaymentFormState =
 
 function extractFieldErrors(
   issues: { path: PropertyKey[]; message: string }[],
-): Partial<Record<'paymentMethod' | 'reference' | 'note', string>> {
+): Partial<Record<'paymentMethod' | 'reference' | 'note' | 'screenshot', string>> {
   const fieldErrors: Partial<
-    Record<'paymentMethod' | 'reference' | 'note', string>
+    Record<'paymentMethod' | 'reference' | 'note' | 'screenshot', string>
   > = {};
 
   for (const issue of issues) {
     const field = issue.path[0];
 
     if (
-      (field === 'paymentMethod' || field === 'reference' || field === 'note') &&
+      (field === 'paymentMethod' ||
+        field === 'reference' ||
+        field === 'note' ||
+        field === 'screenshot') &&
       !fieldErrors[field]
     ) {
       fieldErrors[field] = issue.message;
@@ -64,6 +69,27 @@ export async function submitManualPaymentAction(
   }
 
   const input: SubmitManualPaymentInput = parsed.data;
+
+  const screenshotFile = formData.get('screenshot');
+
+  if (!(screenshotFile instanceof File) || screenshotFile.size === 0) {
+    return {
+      status: 'field-error',
+      fieldErrors: {
+        screenshot:
+          'Upload a screenshot of your payment from your bank or wallet app.',
+      },
+    };
+  }
+
+  const screenshotCheck = validateScreenshotFile(screenshotFile);
+
+  if (!screenshotCheck.ok) {
+    return {
+      status: 'field-error',
+      fieldErrors: { screenshot: screenshotCheck.message },
+    };
+  }
 
   const orderNumber = input.orderNumber.toUpperCase();
   const requestHeaders = await headers();
@@ -109,6 +135,12 @@ export async function submitManualPaymentAction(
     paymentMethod: input.paymentMethod,
     reference: input.reference,
     note: input.note,
+    screenshot: {
+      bytes: new Uint8Array(await screenshotFile.arrayBuffer()),
+      contentType: screenshotFile.type,
+      extension: screenshotCheck.extension,
+    },
+    country: detectRequestCountry(requestHeaders),
   });
 
   switch (result.status) {
@@ -147,6 +179,20 @@ export async function submitManualPaymentAction(
         status: 'error',
         message:
           'Manual payment is not configured for this order currency. Please contact the store owner.',
+      };
+    case 'geo-restricted':
+      return {
+        status: 'error',
+        message:
+          'Bank and wallet payment is available in Pakistan only. Please pay by card instead.',
+      };
+    case 'screenshot-required':
+      return {
+        status: 'field-error',
+        fieldErrors: {
+          screenshot:
+            'Upload a screenshot of your payment from your bank or wallet app.',
+        },
       };
     default:
       return {

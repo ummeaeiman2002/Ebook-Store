@@ -48,6 +48,46 @@ export function getSupabaseServiceRoleConfig(): SupabaseServiceRoleConfig | null
  * }
  */
 
+export type PolarConfig = {
+  accessToken: string;
+  webhookSecret: string;
+  server: 'sandbox' | 'production';
+  apiBaseUrl: string;
+  appUrl: string;
+};
+
+/**
+ * Polar (Merchant of Record) configuration for automatic card payments.
+ * The access token and webhook secret are server-only and must never reach
+ * the browser. POLAR_SERVER selects the sandbox API unless explicitly set
+ * to "production", so a misconfigured deploy cannot take real payments.
+ */
+export function getPolarConfig(): PolarConfig | null {
+  const accessToken = process.env.POLAR_ACCESS_TOKEN?.trim();
+  const webhookSecret = process.env.POLAR_WEBHOOK_SECRET?.trim();
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+
+  if (!accessToken || !webhookSecret || !appUrl) {
+    return null;
+  }
+
+  const server =
+    process.env.POLAR_SERVER?.trim().toLowerCase() === 'production'
+      ? 'production'
+      : 'sandbox';
+
+  return {
+    accessToken,
+    webhookSecret,
+    server,
+    apiBaseUrl:
+      server === 'production'
+        ? 'https://api.polar.sh'
+        : 'https://sandbox-api.polar.sh',
+    appUrl: appUrl.replace(/\/+$/, ''),
+  };
+}
+
 function optionalEnv(value: string | undefined): string | null {
   const trimmed = value?.trim();
 

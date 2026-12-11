@@ -1,18 +1,28 @@
 import { CurrencySwitcher } from "@/components/layout/currency-switcher";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
-import { resolveStoreCurrency } from "@/backend/currency/resolver";
+import {
+  allowedCurrenciesForCountry,
+  resolveStoreCurrency,
+} from "@/backend/currency/resolver";
 
 export default async function StoreLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const { currency } = await resolveStoreCurrency();
+  const { currency, country } = await resolveStoreCurrency();
 
   return (
     <div className="flex min-h-screen flex-col">
-      <SiteHeader actions={<CurrencySwitcher current={currency} />} />
+      <SiteHeader
+        actions={
+          <CurrencySwitcher
+            current={currency}
+            options={allowedCurrenciesForCountry(country)}
+          />
+        }
+      />
       <div className="flex-1">{children}</div>
       <SiteFooter />
     </div>

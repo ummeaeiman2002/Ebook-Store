@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  allowedCurrenciesForCountry,
+  canUseManualPayments,
   CURRENCY_COOKIE,
   defaultCurrencyForCountry,
   detectRequestCountry,
+  isPakistanMarket,
   parseStoreCurrency,
   resolveStoreCurrencyFrom,
 } from '@/backend/currency/resolver';
@@ -72,17 +75,47 @@ describe('defaultCurrencyForCountry', () => {
   });
 });
 
+describe('Pakistan market gating', () => {
+  it('treats PK and missing geo data as the Pakistan market', () => {
+    expect(isPakistanMarket('PK')).toBe(true);
+    expect(isPakistanMarket(null)).toBe(true);
+    expect(isPakistanMarket('US')).toBe(false);
+    expect(isPakistanMarket('AE')).toBe(false);
+  });
+
+  it('allows manual payments for Pakistan only', () => {
+    expect(canUseManualPayments('PK')).toBe(true);
+    expect(canUseManualPayments(null)).toBe(true);
+    expect(canUseManualPayments('GB')).toBe(false);
+    expect(canUseManualPayments('IN')).toBe(false);
+  });
+
+  it('offers PKR checkout to Pakistan only', () => {
+    expect(allowedCurrenciesForCountry('PK')).toEqual(['PKR', 'USD']);
+    expect(allowedCurrenciesForCountry(null)).toEqual(['PKR', 'USD']);
+    expect(allowedCurrenciesForCountry('US')).toEqual(['USD']);
+  });
+});
+
 describe('resolveStoreCurrencyFrom', () => {
-  it('lets an explicit buyer choice beat geo detection', () => {
+  it('lets a Pakistan buyer choice beat geo detection', () => {
     expect(resolveStoreCurrencyFrom('usd', 'PK')).toEqual({
       currency: 'USD',
       country: 'PK',
       source: 'cookie',
     });
+  });
+
+  it('forces USD for a known non-PK country, ignoring a PKR cookie', () => {
     expect(resolveStoreCurrencyFrom('PKR', 'US')).toEqual({
-      currency: 'PKR',
+      currency: 'USD',
       country: 'US',
-      source: 'cookie',
+      source: 'geo',
+    });
+    expect(resolveStoreCurrencyFrom('PKR', 'AE')).toEqual({
+      currency: 'USD',
+      country: 'AE',
+      source: 'geo',
     });
   });
 

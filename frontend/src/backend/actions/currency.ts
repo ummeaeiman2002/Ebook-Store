@@ -1,11 +1,13 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 
 import {
+  allowedCurrenciesForCountry,
   CURRENCY_COOKIE,
   CURRENCY_COOKIE_MAX_AGE_SECONDS,
+  detectRequestCountry,
   parseStoreCurrency,
 } from '@/backend/currency/resolver';
 
@@ -16,6 +18,14 @@ export async function setStoreCurrencyAction(formData: FormData): Promise<void> 
   );
 
   if (!currency) {
+    return;
+  }
+
+  // Server-side geo gate: a known non-PK visitor can never switch into PKR
+  // checkout (Pakistan-only pricing and manual payment route).
+  const country = detectRequestCountry(await headers());
+
+  if (!allowedCurrenciesForCountry(country).includes(currency)) {
     return;
   }
 

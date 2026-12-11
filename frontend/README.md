@@ -35,6 +35,14 @@ private download links are in scope.
   `CRON_SECRET`-protected cron endpoint, a health endpoint, and structured JSON
   logging (B2). Whop refund reconciliation (B1) is disabled with the rest of the
   Whop integration.
+- Phase 11 implemented (owner-directed, 2026-12-11): Polar automatic card
+  payments for USD orders (hosted checkout, signature-verified webhook,
+  amount reconciliation, audit), JazzCash/Easypaisa payment screenshots
+  (private `payment-proofs` bucket, admin signed-URL view), and
+  Pakistan-IP gating (PKR pricing and manual payments are Pakistan-only;
+  international visitors pay by card in USD). Apply migrations `0010` and
+  `0011`. Live verification needs a Polar sandbox account and a configured
+  Supabase project.
 
 Admin access requires Supabase Auth plus a matching row in `public.admin_users`.
 
@@ -87,6 +95,8 @@ be exposed with a `NEXT_PUBLIC_` prefix.
    - `supabase/migrations/0007_purchase_download_issued_at.sql`
    - `supabase/migrations/0008_currency_pricing.sql`
    - `supabase/migrations/0009_manual_payments.sql`
+   - `supabase/migrations/0010_payment_proof_screenshot.sql`
+   - `supabase/migrations/0011_polar_payments.sql`
 4. Create an admin user in Supabase Dashboard > Authentication > Users.
 5. Allowlist that user's UUID in SQL:
 
@@ -102,6 +112,50 @@ be exposed with a `NEXT_PUBLIC_` prefix.
 Migration `0004_public_order_lookup.sql` also adds a unique partial index that
 allows only one unrevoked download link per purchase. Apply it before using
 reissue in production.
+
+## Polar card payments (automatic)
+
+USD orders are paid by card through Polar, a Merchant of Record. The buyer
+is redirected to Polar's hosted checkout; card details never touch this
+store. A signature-verified webhook (`POST /api/payments/polar`, Standard
+Webhooks) marks the order paid only after the paid subtotal matches the
+order snapshot exactly, with no discount applied. Polar handles sales tax
+and VAT. Marking paid unlocks the same buyer delivery flow as a manual
+approval (watermark acknowledgement, personalized PDF, 10-minute link).
+
+Setup:
+
+1. Create a Polar organization (sandbox first: https://sandbox.polar.sh).
+2. Create an Organization Access Token with checkout and product write
+   scopes; set it as `POLAR_ACCESS_TOKEN`.
+3. Add a webhook endpoint pointing at
+   `https://<your-domain>/api/payments/polar` with the `order.paid` and
+   `order.updated` events (Raw format); set its signing secret as
+   `POLAR_WEBHOOK_SECRET`.
+4. Set `POLAR_SERVER=sandbox` while testing, then `production` with the
+   production token and secret when going live. Apply migration `0011`.
+
+Polar products are created server-side on demand from each ebook's USD
+price. Polar prices are immutable, so changing an ebook's USD price
+creates a fresh Polar product on the next checkout.
+
+## Pakistan-only manual payments
+
+PKR pricing and the bank/JazzCash/Easypaisa manual route are available
+only to visitors whose geo-IP country is Pakistan (missing geo data falls
+back to the home market for local development). A known non-PK country is
+always charged in USD by card: the currency switcher cannot move them
+into PKR, order creation forces USD, and manual proof submission is
+rejected server-side. Non-PK visitors still see display-only local
+currency prices (AED, GBP, EUR, INR, and others) with the exact USD charge
+shown underneath.
+
+Manual buyers pay from their own bank/wallet app to the account shown at
+checkout, then submit the transaction reference **and a payment
+screenshot** (JPG/PNG/WebP, max 5 MB). Screenshots are stored in the
+private `payment-proofs` bucket (migration `0010`); the admin sees the
+screenshot next to the proof through a short-lived signed URL and
+approves only after verifying it against their own statement.
 
 ## Dual-currency pricing (PKR / USD)
 

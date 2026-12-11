@@ -239,6 +239,31 @@ export function OrderPaymentPanel({
         </div>
 
         <div className="space-y-2">
+          <Label htmlFor="screenshot">Payment screenshot</Label>
+          <Input
+            id="screenshot"
+            name="screenshot"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            required
+            aria-invalid={Boolean(
+              state.status === 'field-error' && state.fieldErrors.screenshot,
+            )}
+          />
+          {state.status === 'field-error' && state.fieldErrors.screenshot ? (
+            <p className="text-xs text-destructive">
+              {state.fieldErrors.screenshot}
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              After sending the payment from your bank or wallet app, upload
+              the payment screenshot here. JPG, PNG, or WebP, up to 5 MB.
+              Only the store owner can see it.
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-2">
           <Label htmlFor="note">Note (optional)</Label>
           <Textarea
             id="note"
@@ -261,8 +286,8 @@ export function OrderPaymentPanel({
 
         <p className="text-xs text-muted-foreground">
           Your order is not marked paid automatically. The store owner checks
-          the transaction and approves it before your personalized download is
-          unlocked.
+          your screenshot and transaction, then approves it before your
+          personalized download is unlocked.
         </p>
       </form>
 

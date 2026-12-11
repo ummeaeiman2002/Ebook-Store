@@ -17,10 +17,15 @@ import {
 import { getOrderByNumber } from '@/backend/orders/queries';
 import { getClientKey } from '@/backend/http/client-ip';
 import { rateLimit } from '@/backend/rate-limit/memory';
-import { getManualPaymentConfig } from '@/backend/config/env';
+import { getManualPaymentConfig, getPolarConfig } from '@/backend/config/env';
+import {
+  canUseManualPayments,
+  detectRequestCountry,
+} from '@/backend/currency/resolver';
 import { formatOrderAmount, orderChargeAmount } from '@/features/orders/format';
 import { OrderDeliveryPanel } from '@/features/orders/components/order-delivery-panel';
 import { OrderPaymentPanel } from '@/features/orders/components/order-payment-panel';
+import { PolarPaymentPanel } from '@/features/orders/components/polar-payment-panel';
 
 type OrderPageProps = {
   params: Promise<{ orderNumber: string }>;
@@ -46,7 +51,7 @@ function getStatusInfo(status: string) {
       icon: Clock,
       label: 'Pending payment',
       description:
-        'Pay using the instructions below, then submit your transaction reference. The store owner verifies each payment before your download is unlocked.',
+        'Complete your payment below. Your download unlocks as soon as the payment is confirmed.',
     };
   }
 
@@ -137,9 +142,16 @@ export default async function OrderPage({ params }: OrderPageProps) {
   const statusInfo = getStatusInfo(order.status);
   const StatusIcon = statusInfo.icon;
   const charge = orderChargeAmount(order);
-  const manualPaymentConfig = getManualPaymentConfig(
-    charge?.currency ?? order.currency,
-  );
+  const orderCurrency = charge?.currency ?? order.currency;
+  const country = detectRequestCountry(await headers());
+  // Pakistan-only manual route: international visitors only ever see card
+  // payment, and the server actions enforce the same gate.
+  const manualAllowed =
+    orderCurrency === 'PKR' && canUseManualPayments(country);
+  const manualPaymentConfig = manualAllowed
+    ? getManualPaymentConfig('PKR')
+    : null;
+  const polarConfigured = getPolarConfig() !== null;
 
   return (
     <main id="main-content" className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6">
@@ -160,18 +172,32 @@ export default async function OrderPage({ params }: OrderPageProps) {
             <CardHeader>
               <CardTitle>Payment</CardTitle>
               <CardDescription>
-                Pay the store owner directly, then submit your transaction
-                reference for verification.
+                {orderCurrency === 'USD'
+                  ? 'Pay securely by card. Your download unlocks as soon as the payment is confirmed.'
+                  : 'Pay the store owner directly from your bank or wallet app, then upload your payment screenshot for verification.'}
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <OrderPaymentPanel
-                orderNumber={order.order_number}
-                currency={charge?.currency ?? order.currency}
-                amount={charge?.amount ?? 0}
-                config={charge === null ? null : manualPaymentConfig}
-                submission={manualPayment}
-              />
+              {orderCurrency === 'USD' ? (
+                <PolarPaymentPanel
+                  orderNumber={order.order_number}
+                  amount={charge?.amount ?? 0}
+                  configured={polarConfigured}
+                />
+              ) : manualAllowed ? (
+                <OrderPaymentPanel
+                  orderNumber={order.order_number}
+                  currency={orderCurrency}
+                  amount={charge?.amount ?? 0}
+                  config={charge === null ? null : manualPaymentConfig}
+                  submission={manualPayment}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  This order can only be paid from Pakistan. Please open this
+                  page from Pakistan, or contact the store owner for help.
+                </p>
+              )}
             </CardContent>
           </Card>
         )}
@@ -246,9 +272,19 @@ export default async function OrderPage({ params }: OrderPageProps) {
             <CardTitle>What happens next</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm text-muted-foreground">
-            <p>1. Transfer the exact amount using any listed bank or wallet account, then submit the transaction reference on this page.</p>
-            <p>2. The store owner verifies the payment. Only then is the order marked paid and your personalized PDF prepared.</p>
-            <p>3. After verification, your name and mobile number are printed on every page and a secure, 10-minute download link is issued.</p>
+            {orderCurrency === 'USD' ? (
+              <>
+                <p>1. Pay by card on the secure checkout page.</p>
+                <p>2. Your order is marked paid automatically as soon as the payment is confirmed.</p>
+                <p>3. Acknowledge the watermark notice, and your personalized PDF with a secure, 10-minute download link is prepared.</p>
+              </>
+            ) : (
+              <>
+                <p>1. Transfer the exact amount using any listed bank or wallet account, then upload your payment screenshot on this page.</p>
+                <p>2. The store owner verifies the payment. Only then is the order marked paid and your personalized PDF prepared.</p>
+                <p>3. After verification, your name and mobile number are printed on every page and a secure, 10-minute download link is issued.</p>
+              </>
+            )}
           </CardContent>
         </Card>
 

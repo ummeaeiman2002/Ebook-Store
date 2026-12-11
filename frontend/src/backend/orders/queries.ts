@@ -299,6 +299,10 @@ export async function getAdminOrders({
 
 export type SafeDownloadLink = Omit<DownloadLink, 'token_hash'>;
 
+export type AdminManualPayment = ManualPaymentSubmission & {
+  screenshotUrl: string | null;
+};
+
 export type AdminOrderDetail = {
   order: {
     id: string;
@@ -334,7 +338,7 @@ export type AdminOrderDetail = {
     updated_at: string;
   } | null;
   links: SafeDownloadLink[];
-  manualPayments: ManualPaymentSubmission[];
+  manualPayments: AdminManualPayment[];
   audits: AdminAuditLog[];
 };
 
@@ -410,7 +414,7 @@ export async function getAdminOrderDetail(
   const { data: manualPaymentRows, error: manualPaymentError } = await supabase
     .from('manual_payment_submissions')
     .select(
-      'id,order_id,payment_method,reference,note,status,submitted_at,reviewed_at,rejection_reason',
+      'id,order_id,payment_method,reference,note,screenshot_path,status,submitted_at,reviewed_at,rejection_reason',
     )
     .eq('order_id', orderId)
     .order('submitted_at', { ascending: false });
@@ -420,6 +424,29 @@ export async function getAdminOrderDetail(
       code: manualPaymentError.code,
     });
   }
+
+  // Payment screenshots live in a private bucket; the admin page receives
+  // short-lived signed URLs only (RLS restricts reads to admins).
+  const manualPaymentsWithScreenshots = await Promise.all(
+    ((manualPaymentRows ?? []) as unknown as ManualPaymentSubmission[]).map(
+      async (submission) => {
+        if (!submission.screenshot_path) {
+          return { ...submission, screenshotUrl: null };
+        }
+
+        const { data: signed, error: signedError } = await supabase.storage
+          .from('payment-proofs')
+          .createSignedUrl(submission.screenshot_path, 3600);
+
+        if (signedError) {
+          logError('Admin payment screenshot signing failed');
+          return { ...submission, screenshotUrl: null };
+        }
+
+        return { ...submission, screenshotUrl: signed.signedUrl };
+      },
+    ),
+  );
 
   const entityIds = purchase ? [order.id, purchase.id] : [order.id];
 
@@ -440,8 +467,7 @@ export async function getAdminOrderDetail(
       order: order as unknown as AdminOrderDetail['order'],
       purchase: (purchase as unknown as AdminOrderDetail['purchase']) ?? null,
       links,
-      manualPayments: (manualPaymentRows ??
-        []) as unknown as ManualPaymentSubmission[],
+      manualPayments: manualPaymentsWithScreenshots,
       audits: (auditRows ?? []) as AdminAuditLog[],
     },
   };

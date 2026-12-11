@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { getManualPaymentConfig } from '@/backend/config/env';
+import { getManualPaymentConfig, getPolarConfig } from '@/backend/config/env';
 import { logError } from '@/backend/lib/logger';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
 
@@ -16,7 +16,7 @@ export type HealthResult = {
 export async function getHealth(): Promise<HealthResult> {
   const checkedAt = new Date().toISOString();
   const payments =
-    getManualPaymentConfig('PKR') || getManualPaymentConfig('USD')
+    getManualPaymentConfig('PKR') || getPolarConfig()
       ? 'configured'
       : 'unconfigured';
   const supabase = createSupabaseServiceRoleClient();

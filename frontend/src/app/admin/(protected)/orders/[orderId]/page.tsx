@@ -294,6 +294,37 @@ export default async function AdminOrderDetailPage({
                     </p>
                   )}
 
+                  {payment.screenshotUrl ? (
+                    <div className="space-y-2">
+                      <p className="text-sm font-medium">Payment screenshot</p>
+                      <a
+                        href={payment.screenshotUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block w-fit"
+                      >
+                        {/* Signed private-storage URL; plain img avoids
+                            next/image remote config for expiring URLs. */}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={payment.screenshotUrl}
+                          alt="Buyer payment screenshot"
+                          className="max-h-96 w-auto rounded-lg border border-border object-contain"
+                        />
+                      </a>
+                      <p className="text-xs text-muted-foreground">
+                        Verify the amount, account, and transaction ID in
+                        this screenshot against your bank or wallet statement
+                        before approving.
+                      </p>
+                    </div>
+                  ) : payment.screenshot_path ? (
+                    <p className="text-xs text-destructive">
+                      The payment screenshot could not be loaded. Refresh the
+                      page or check storage before approving.
+                    </p>
+                  ) : null}
+
                   {payment.reviewed_at && (
                     <p className="text-xs text-muted-foreground">
                       Reviewed {formatDateTime(payment.reviewed_at)}

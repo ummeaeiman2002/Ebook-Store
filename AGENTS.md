@@ -6,7 +6,7 @@ This project follows `ebookstore/ebookconstitution.md`. All agents must comply.
 - Security > features. Payment correctness, buyer privacy, secure delivery first.
 - Next.js App Router + TypeScript strict + Tailwind + shadcn/ui + Supabase (Postgres/Auth/Storage) + pdf-lib + Zod.
 - Server-side enforcement for authz, validation, pricing, payments, PDF gen, downloads.
-- Payment integration: manual payment review (bank transfer/JazzCash/Easypaisa), enabled at the owner's explicit request. Buyers submit a transaction reference; only an authenticated admin approval may mark an order paid. Whop integration is disabled/commented until the owner re-enables it. Never mark an order paid from client input.
+- Payment integration: (1) Polar automatic card payments for USD orders (owner-directed 2026-12-11): hosted checkout, Standard-Webhooks signature verification, amount reconciliation against the order snapshot, idempotent on Polar order id, audit entry; only a verified webhook may mark a USD order paid. (2) Manual payment review (bank transfer/JazzCash/Easypaisa) for PKR orders: buyers submit a transaction reference plus a payment screenshot (private `payment-proofs` bucket); only an authenticated admin approval may mark an order paid. (3) Pakistan-IP gating (owner rule 2026-12-11): PKR pricing and manual payments are Pakistan-only; a known non-PK country is always charged USD by card, enforced server-side in currency resolution, order creation, and proof submission. Whop integration is disabled/commented until the owner re-enables it. Never mark an order paid from client input.
 - Private storage; RLS + least privilege.
 
 ## Workflows

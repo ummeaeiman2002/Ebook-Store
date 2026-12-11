@@ -141,7 +141,7 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
                 ) : null}
                 {pkrOnly ? (
                   <p className="text-xs text-muted-foreground">
-                    This ebook is currently available in PKR only.
+                    This ebook is currently available in Pakistan (PKR) only.
                   </p>
                 ) : null}
                 <Badge variant="secondary" className="mt-2">
@@ -151,9 +151,9 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              After creating your order, you will get bank transfer / JazzCash /
-              Easypaisa instructions. Your order stays pending until the store
-              owner verifies your payment.
+              {price.currency === 'USD'
+                ? 'After creating your order, you will pay securely by card. Your personalized download unlocks as soon as the payment is confirmed.'
+                : 'After creating your order, you will get bank transfer / JazzCash / Easypaisa instructions. Send the payment from your app, upload the screenshot, and the store owner will verify it before your download unlocks.'}
             </p>
           </CardContent>
         </Card>

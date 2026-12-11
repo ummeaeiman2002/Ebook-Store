@@ -42,6 +42,28 @@ export function defaultCurrencyForCountry(country: string | null): StoreCurrency
   return country && country !== 'PK' ? 'USD' : 'PKR';
 }
 
+/**
+ * Owner rule (2026-12-11): PKR pricing and the JazzCash/Easypaisa manual
+ * payment route are Pakistan-only. A known non-PK country is never treated
+ * as the Pakistan market; missing geo data (local development, headerless
+ * proxies) falls back to the home market so the store stays usable.
+ */
+export function isPakistanMarket(country: string | null): boolean {
+  return country === null || country === 'PK';
+}
+
+/** Manual bank/JazzCash/Easypaisa payment is offered to Pakistan only. */
+export function canUseManualPayments(country: string | null): boolean {
+  return isPakistanMarket(country);
+}
+
+/** Currencies a visitor from this country may check out in. */
+export function allowedCurrenciesForCountry(
+  country: string | null,
+): StoreCurrency[] {
+  return isPakistanMarket(country) ? ['PKR', 'USD'] : ['USD'];
+}
+
 export type ResolvedStoreCurrency = {
   currency: StoreCurrency;
   country: string | null;
@@ -49,13 +71,19 @@ export type ResolvedStoreCurrency = {
 };
 
 /**
- * Pure resolution core: an explicit buyer choice (cookie) always wins, geo is
- * only the display default, and the store falls back to its home currency.
+ * Pure resolution core. A known non-PK country is always charged in USD:
+ * the cookie can never move an international visitor into PKR checkout or
+ * the Pakistan-only manual payment route. Pakistan (or unknown geo) keeps
+ * the buyer's explicit cookie choice, then the geo default, then PKR.
  */
 export function resolveStoreCurrencyFrom(
   cookieValue: string | null | undefined,
   country: string | null,
 ): ResolvedStoreCurrency {
+  if (country && country !== 'PK') {
+    return { currency: 'USD', country, source: 'geo' };
+  }
+
   const cookieCurrency = parseStoreCurrency(cookieValue);
 
   if (cookieCurrency) {

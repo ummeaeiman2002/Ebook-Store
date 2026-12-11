@@ -2,18 +2,23 @@ import { setStoreCurrencyAction } from "@/backend/actions/currency";
 import { cn } from "@/lib/utils";
 import type { StoreCurrency } from "@/types/domain";
 
-const CURRENCY_OPTIONS: StoreCurrency[] = ["PKR", "USD"];
-
 /**
  * Buyer-facing currency switch. Persists a cookie that the server-side
- * resolver honors; geo is only the initial default, so this stays
- * VPN-proof.
+ * resolver honors within the currencies allowed for the visitor's country:
+ * PKR checkout is Pakistan-only, so international visitors only ever see
+ * USD here. The server action enforces the same gate.
  */
-export function CurrencySwitcher({ current }: { current: StoreCurrency }) {
+export function CurrencySwitcher({
+  current,
+  options = ["PKR", "USD"],
+}: {
+  current: StoreCurrency;
+  options?: StoreCurrency[];
+}) {
   return (
     <form action={setStoreCurrencyAction} aria-label="Store currency">
       <div className="flex items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
-        {CURRENCY_OPTIONS.map((option) => {
+        {options.map((option) => {
           const active = current === option;
 
           return (

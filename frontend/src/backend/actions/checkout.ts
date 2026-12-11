@@ -4,7 +4,10 @@ import { headers } from 'next/headers';
 import { z } from 'zod';
 
 import { getClientKey } from '@/backend/http/client-ip';
-import { resolveStoreCurrency } from '@/backend/currency/resolver';
+import {
+  isPakistanMarket,
+  resolveStoreCurrency,
+} from '@/backend/currency/resolver';
 import { createOrder } from '@/backend/orders/service';
 import { createOrderSchema } from '@/backend/orders/validation';
 import { rateLimit } from '@/backend/rate-limit/memory';
@@ -65,9 +68,10 @@ export async function createOrderAction(
     return { status: 'error', message: 'Store is not configured.' };
   }
 
-  // Currency is resolved server-side (buyer cookie choice > geo default) and
-  // never taken from the client form.
-  const { currency } = await resolveStoreCurrency();
+  // Currency is resolved server-side and never taken from the client form.
+  // A known non-PK country is always charged in USD (PKR checkout and the
+  // manual JazzCash route are Pakistan-only).
+  const { currency, country } = await resolveStoreCurrency();
 
   const result = await createOrder(supabase, { ...parsed.data, currency });
 
@@ -82,8 +86,9 @@ export async function createOrderAction(
   if (result.status === 'currency-unavailable') {
     return {
       status: 'error',
-      message:
-        'This ebook is currently only available in PKR. Switch the store currency to PKR to purchase it.',
+      message: isPakistanMarket(country)
+        ? 'This ebook is currently only available in PKR. Switch the store currency to PKR to purchase it.'
+        : 'This ebook is not available for purchase in your country yet.',
     };
   }
 

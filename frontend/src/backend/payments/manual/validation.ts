@@ -28,6 +28,51 @@ export type SubmitManualPaymentInput = z.infer<
   typeof submitManualPaymentSchema
 >;
 
+export const PAYMENT_PROOF_BUCKET = 'payment-proofs';
+export const PAYMENT_PROOF_MAX_BYTES = 5 * 1024 * 1024;
+
+export const PAYMENT_PROOF_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+export type ScreenshotValidation =
+  | { ok: true; extension: string }
+  | { ok: false; message: string };
+
+/**
+ * Server-side validation for the payment screenshot. Only the declared
+ * image type and size are checked here; the file is stored privately and
+ * only ever shown to the admin through a short-lived signed URL.
+ */
+export function validateScreenshotFile(file: {
+  type: string;
+  size: number;
+}): ScreenshotValidation {
+  const extension = PAYMENT_PROOF_EXTENSIONS[file.type];
+
+  if (!extension) {
+    return {
+      ok: false,
+      message: 'Upload a JPG, PNG, or WebP screenshot of your payment.',
+    };
+  }
+
+  if (!Number.isInteger(file.size) || file.size <= 0) {
+    return { ok: false, message: 'The screenshot file is empty.' };
+  }
+
+  if (file.size > PAYMENT_PROOF_MAX_BYTES) {
+    return {
+      ok: false,
+      message: 'The screenshot must be 5 MB or smaller.',
+    };
+  }
+
+  return { ok: true, extension };
+}
+
 export const reviewManualPaymentSchema = z.object({
   submissionId: z.string().uuid('Invalid payment submission.'),
   orderId: z.string().uuid('Invalid order.'),
