@@ -178,8 +178,8 @@ export default async function EbookDetailPage({
               <ul className="space-y-2 text-xs text-muted-foreground">
                 <li className="flex items-start gap-2">
                   <FileText className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                  Your name and mobile number are printed on every page after
-                  purchase.
+                  Your mobile number and email address are printed on every
+                  page after purchase.
                 </li>
                 <li className="flex items-start gap-2">
                   <LockKeyhole className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />

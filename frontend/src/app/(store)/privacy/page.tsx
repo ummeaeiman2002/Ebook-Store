@@ -10,7 +10,7 @@ const sections = [
   {
     title: "What we collect",
     body: [
-      "When you create an order, we collect your name, email address, and mobile number. These details are used to identify your order and to prepare your personalized, watermarked PDF.",
+      "When you create an order, we collect your name, email address, and mobile number. These details are used to identify your order; your mobile number and email address are used to prepare your personalized, watermarked PDF.",
       "We also record order, purchase, and download-link metadata such as order numbers, timestamps, PDF status, and link expiry. We do not store raw download tokens; only a one-way hash is kept.",
     ],
   },
@@ -18,7 +18,7 @@ const sections = [
     title: "How we use it",
     body: [
       "Your information is used to process orders, confirm payment through the automated gateway when it is enabled, generate your personalized copy, provide support, and protect the store from abuse.",
-      "Download links are short-lived and private. Your name, mobile number and email address are printed on every page of your personalized copy after you acknowledge the watermark notice.",
+      "Download links are short-lived and private. Your mobile number and email address are printed on every page of your personalized copy after you acknowledge the watermark notice.",
     ],
   },
   {

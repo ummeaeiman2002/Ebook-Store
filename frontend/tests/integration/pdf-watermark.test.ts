@@ -60,10 +60,10 @@ async function createTwoPagePdf(): Promise<Uint8Array> {
 }
 
 describe('PDF watermarking', () => {
-  it('builds watermark lines with name, mobile and email', () => {
+  it('builds watermark lines with email and mobile only (no name)', () => {
     expect(
       buildWatermarkLines('  Test   Buyer ', ' 03001234567 ', ' buyer@example.com '),
-    ).toEqual(['Test Buyer', '03001234567', 'buyer@example.com']);
+    ).toEqual(['buyer@example.com', '03001234567']);
   });
 
   it('applies the buyer watermark and warning to every page', async () => {
@@ -85,7 +85,11 @@ describe('PDF watermarking', () => {
 
       for (const line of watermarkLines) {
         expect(content).toContain(line);
+        // Two diagonal bands per page: each identity line is drawn twice.
+        expect(content.split(line).length - 1).toBeGreaterThanOrEqual(2);
       }
+      // The buyer name is collected for the order but never stamped.
+      expect(content).not.toContain('Test Buyer');
       expect(content).toContain(WATERMARK_WARNING);
       // Diagonal placement: a rotation matrix (cos/sin of 30 degrees)
       // appears in the text matrix of the watermark lines.

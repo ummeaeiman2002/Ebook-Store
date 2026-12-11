@@ -11,16 +11,16 @@ const EBOOKS_BUCKET = 'ebooks';
 const PURCHASES_BUCKET = 'purchases';
 
 export function buildWatermarkLines(
-  name: string,
+  _name: string,
   mobile: string,
   email: string,
 ): string[] {
-  const safeName = name.trim().replace(/\s+/g, ' ').slice(0, 120);
   const safeMobile = mobile.trim().replace(/\s+/g, ' ').slice(0, 40);
   const safeEmail = email.trim().replace(/\s+/g, ' ').slice(0, 120);
-  // Email is stamped alongside name and mobile because a name can be a
-  // nickname; the checkout email identifies the buyer unambiguously.
-  return [safeName, safeMobile, safeEmail].filter((line) => line.length > 0);
+  // Only the email (largest line) and mobile number are stamped: a name
+  // can be a nickname, while the checkout email and mobile identify the
+  // buyer unambiguously. The name is still collected for the order.
+  return [safeEmail, safeMobile].filter((line) => line.length > 0);
 }
 
 export type GeneratePersonalizedPdfResult =

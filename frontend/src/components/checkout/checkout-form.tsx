@@ -126,7 +126,7 @@ export function CheckoutForm({ ebookId }: CheckoutFormProps) {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Your name and mobile number will be printed as a watermark on every page of your personalized copy after purchase is confirmed.
+        Your mobile number and email address will be printed as a watermark on every page of your personalized copy after purchase is confirmed.
       </p>
 
       <Button type="submit" className="w-full" disabled={pending}>

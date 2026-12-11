@@ -296,13 +296,13 @@ export default async function OrderPage({ params }: OrderPageProps) {
               <>
                 <p>1. Pay by card on the secure checkout page.</p>
                 <p>2. Your order is marked paid automatically as soon as the payment is confirmed.</p>
-                <p>3. Unlock your ebook: confirm your name, mobile and email for the watermark, and your personalized PDF is prepared with a one-time download link that expires in 10 minutes.</p>
+                <p>3. Unlock your ebook: confirm your mobile number and email address for the watermark, and your personalized PDF is prepared with a one-time download link that expires in 10 minutes.</p>
               </>
             ) : (
               <>
                 <p>1. Transfer the exact amount using any listed bank or wallet account, then upload your payment screenshot on this page.</p>
                 <p>2. The store owner verifies the payment. Only then is the order marked paid and your personalized PDF prepared.</p>
-                <p>3. After approval, unlock your ebook: your name, mobile number and email address are printed on every page, and a one-time download link that expires in 10 minutes is issued.</p>
+                <p>3. After approval, unlock your ebook: your mobile number and email address are printed on every page, and a one-time download link that expires in 10 minutes is issued.</p>
               </>
             )}
           </CardContent>

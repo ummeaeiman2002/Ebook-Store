@@ -91,7 +91,7 @@ export default function StoreHomePage() {
               <p className="max-w-xl text-pretty text-base text-muted-foreground sm:text-lg">
                 Buy Huma Qureshi&apos;s complete Urdu novels as ebooks. Pay
                 securely by card or JazzCash and receive your own personalized
-                PDF, watermarked with your name, mobile and email, right
+                PDF, watermarked with your mobile number and email, right
                 after payment is
                 confirmed.
               </p>

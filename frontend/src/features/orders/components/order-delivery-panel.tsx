@@ -84,8 +84,8 @@ export function OrderDeliveryPanel({
       <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-4">
         <p className="font-medium">Watermark notice</p>
         <p className="text-sm text-muted-foreground">
-          Your full name, mobile number and email address will be printed as
-          a watermark on every page of your personalized copy. This helps
+          Your mobile number and email address will be printed as a
+          watermark on every page of your personalized copy. This helps
           protect the ebook from unauthorized sharing.
         </p>
         <dl className="grid gap-1 text-sm">
@@ -135,7 +135,7 @@ export function OrderDeliveryPanel({
             htmlFor="acknowledged"
             className="font-normal leading-snug text-muted-foreground"
           >
-            I understand and agree that my name, mobile number and email
+            I understand and agree that my mobile number and email
             address will be watermarked on every page.
           </Label>
         </div>
@@ -145,8 +145,9 @@ export function OrderDeliveryPanel({
         {pending ? 'Unlocking your ebook...' : 'Unlock Your Ebook'}
       </Button>
       <p className="text-xs text-muted-foreground">
-        Confirm your name, mobile and email above first. They will be
-        printed as a watermark on every page of your personalized copy.
+        Confirm your mobile number and email address above first. They
+        will be printed as a watermark on every page of your personalized
+        copy.
         Preparing your PDF can take up to a minute.
       </p>
     </form>

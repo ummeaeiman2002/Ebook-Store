@@ -10,11 +10,17 @@ function clamp(value: number, min: number, max: number): number {
   return value;
 }
 
-// Tilted watermark across the page center, in the classic diagonal style.
+// Tilted watermark across the page, in the classic diagonal style.
 // pdf-lib rotates counterclockwise, so +30 degrees slopes the text upward
 // to the right (the same visual tilt as CSS rotate(-30deg)).
+// The identity block is drawn in two diagonal bands (upper-center and
+// lower-center) at near-full page width, so cropping or patching out the
+// watermark would visibly damage the page; low opacity keeps the novel
+// text clearly readable underneath.
 const WATERMARK_ANGLE_DEGREES = 30;
-const WATERMARK_OPACITY = 0.15;
+const WATERMARK_OPACITY = 0.14;
+const WATERMARK_WIDTH_RATIO = 0.95;
+const WATERMARK_BAND_OFFSET_RATIO = 0.19;
 
 export async function applyWatermark(
   inputPdfBytes: Uint8Array,
@@ -37,38 +43,42 @@ export async function applyWatermark(
     const centerX = size.width / 2;
     const centerY = size.height / 2;
 
-    // Large diagonal watermark in the center of the page: size the text so
-    // the longest identity line spans most of the page width, keeping the
-    // novel text readable underneath at low opacity.
+    // Large diagonal watermark bands covering the page: size the text so
+    // the longest identity line spans nearly the full page width, keeping
+    // the novel text readable underneath at low opacity.
     const longestLine = watermarkLines.reduce(
       (longest, line) => (line.length > longest.length ? line : longest),
       '',
     );
-    const targetWidth = size.width * 0.78;
+    const targetWidth = size.width * WATERMARK_WIDTH_RATIO;
     const unitWidth = font.widthOfTextAtSize(longestLine || ' ', 100);
-    const fontSize = clamp((targetWidth / unitWidth) * 100, 24, 60);
+    const fontSize = clamp((targetWidth / unitWidth) * 100, 24, 96);
     const textHeight = font.heightAtSize(fontSize);
-    const lineGap = textHeight * 1.7;
+    const lineGap = textHeight * 1.55;
     const blockHeight = lineGap * (watermarkLines.length - 1);
+    const bandOffset = size.height * WATERMARK_BAND_OFFSET_RATIO;
+    const bandCentersY = [centerY + bandOffset, centerY - bandOffset];
 
-    watermarkLines.forEach((line, index) => {
-      const textWidth = font.widthOfTextAtSize(line, fontSize);
-      // Desired visual center of this line, then back out the rotated
-      // half-extents so the tilted block sits exactly on the page center.
-      const lineCenterY = centerY + blockHeight / 2 - index * lineGap;
-      const halfW = textWidth / 2;
-      const halfH = textHeight / 2;
+    for (const bandCenterY of bandCentersY) {
+      watermarkLines.forEach((line, index) => {
+        const textWidth = font.widthOfTextAtSize(line, fontSize);
+        // Desired visual center of this line, then back out the rotated
+        // half-extents so the tilted block sits exactly on the band center.
+        const lineCenterY = bandCenterY + blockHeight / 2 - index * lineGap;
+        const halfW = textWidth / 2;
+        const halfH = textHeight / 2;
 
-      page.drawText(line, {
-        x: centerX - (halfW * cos - halfH * sin),
-        y: lineCenterY - (halfW * sin + halfH * cos),
-        size: fontSize,
-        font,
-        color: rgb(0.4, 0.4, 0.4),
-        opacity: WATERMARK_OPACITY,
-        rotate: degrees(WATERMARK_ANGLE_DEGREES),
+        page.drawText(line, {
+          x: centerX - (halfW * cos - halfH * sin),
+          y: lineCenterY - (halfW * sin + halfH * cos),
+          size: fontSize,
+          font,
+          color: rgb(0.4, 0.4, 0.4),
+          opacity: WATERMARK_OPACITY,
+          rotate: degrees(WATERMARK_ANGLE_DEGREES),
+        });
       });
-    });
+    }
 
     // Footer warning, shrunk to fit the page width when needed.
     let footerFontSize = clamp(Math.min(size.width, size.height) * 0.01, 8, 11);
