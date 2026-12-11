@@ -48,6 +48,27 @@ export function getSupabaseServiceRoleConfig(): SupabaseServiceRoleConfig | null
  * }
  */
 
+/**
+ * The store's public origin from NEXT_PUBLIC_APP_URL (no trailing
+ * slash), or null when unset/invalid. Auth email links (buyer library
+ * magic links) must point at the configured origin so they keep
+ * working regardless of the host a request arrived on; callers fall
+ * back to the request origin only when this returns null.
+ */
+export function getConfiguredAppOrigin(): string | null {
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
+
+  if (!configured) {
+    return null;
+  }
+
+  try {
+    return new URL(configured).origin;
+  } catch {
+    return null;
+  }
+}
+
 export type PolarConfig = {
   accessToken: string;
   webhookSecret: string;

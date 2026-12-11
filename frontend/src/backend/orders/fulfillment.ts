@@ -51,17 +51,37 @@ async function loadPurchase(
   return (data as PurchaseRow | null) ?? null;
 }
 
+export type EnsurePurchaseResult =
+  | {
+      status: 'ok';
+      purchase: PurchaseRow;
+      orderId: string;
+      orderNumber: string;
+      ebookId: string;
+      pdfGenerated: boolean;
+    }
+  | { status: 'preorder-not-released'; releaseAt: string }
+  | { status: 'not-paid' }
+  | { status: 'not-found' }
+  | { status: 'missing-source' }
+  | { status: 'error' };
+
 /**
- * Prepares one ebook's personalized PDF and issues its one-time
- * download link. Bundle orders require ebookId naming one of the
- * order's items; each item unlocks on its own release date and the
- * one-time issuance claim is per (order, ebook) purchase.
+ * Shared fulfillment core: validates the order is paid, resolves the
+ * target ebook (bundle orders require ebookId naming one of the
+ * order's items; each item unlocks on its own release date), ensures
+ * the purchase row exists with the watermark acknowledgement recorded,
+ * and generates the personalized PDF when it is not ready yet. It does
+ * NOT issue a download link: the guest one-time flow claims issuance
+ * in prepareBuyerDelivery below, while the buyer library reissue path
+ * revokes and re-issues under its own audit. Callers must have already
+ * collected the buyer's watermark acknowledgement.
  */
-export async function prepareBuyerDelivery(
+export async function ensurePurchaseReady(
   supabase: SupabaseClient,
   orderId: string,
   ebookId?: string,
-): Promise<PrepareDeliveryResult> {
+): Promise<EnsurePurchaseResult> {
   const { data: order, error: orderError } = await supabase
     .from('orders')
     .select(
@@ -217,6 +237,8 @@ export async function prepareBuyerDelivery(
     }
   }
 
+  let pdfGenerated = false;
+
   if (purchase.pdf_status !== 'ready' || !purchase.pdf_path) {
     if (!ebook.pdf_path) {
       return { status: 'missing-source' };
@@ -277,7 +299,37 @@ export async function prepareBuyerDelivery(
       pdf_path: generated.path,
       pdf_status: 'ready',
     };
+    pdfGenerated = true;
   }
+
+  return {
+    status: 'ok',
+    purchase,
+    orderId: order.id,
+    orderNumber: order.order_number,
+    ebookId: targetEbookId,
+    pdfGenerated,
+  };
+}
+
+/**
+ * Guest one-time delivery: prepares the personalized PDF and issues
+ * its single download link. The library reissue path deliberately
+ * does not reuse the one-time claim below; it revokes and re-issues
+ * under session ownership checks instead.
+ */
+export async function prepareBuyerDelivery(
+  supabase: SupabaseClient,
+  orderId: string,
+  ebookId?: string,
+): Promise<PrepareDeliveryResult> {
+  const ensured = await ensurePurchaseReady(supabase, orderId, ebookId);
+
+  if (ensured.status !== 'ok') {
+    return ensured;
+  }
+
+  const purchase = ensured.purchase;
 
   // Buyer self-service issuance is allowed only once per purchase. The
   // download_issued_at flag survives retention cleanup of expired link

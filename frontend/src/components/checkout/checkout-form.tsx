@@ -65,6 +65,9 @@ export function CheckoutForm({
             Your order {state.orderNumber} has been created. Continue to your
             order page to see payment instructions and submit your transaction
             reference.
+            {state.libraryLinkSent
+              ? ' We have also emailed you a library sign-in link — open it anytime to find all your ebooks in one place.'
+              : ''}
           </AlertDescription>
         </Alert>
         <Button render={<Link href={`/orders/${state.orderNumber}`} />}>
@@ -227,6 +230,29 @@ export function CheckoutForm({
           name="discountCode"
           value={discount.status === 'applied' ? discount.code : ''}
         />
+      </div>
+
+      <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 p-3">
+        <input
+          id="createLibraryAccount"
+          name="createLibraryAccount"
+          type="checkbox"
+          className="mt-0.5 size-4 shrink-0 accent-primary"
+        />
+        <div className="space-y-1">
+          <Label
+            htmlFor="createLibraryAccount"
+            className="font-normal leading-snug"
+          >
+            Create my library account (email me a sign-in link)
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            Your library keeps all your ebooks in one place, so you can
+            come back anytime to unlock them or get a fresh download
+            link — no password needed. You can also keep using your
+            order page as before.
+          </p>
+        </div>
       </div>
 
       <p className="text-xs text-muted-foreground">

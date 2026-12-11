@@ -20,14 +20,54 @@ import {
   createBundleOrderSchema,
   createOrderSchema,
 } from '@/backend/orders/validation';
+import {
+  resolveAppOrigin,
+  sendLibraryMagicLink,
+} from '@/backend/library/service';
+import { logError } from '@/backend/lib/logger';
 import { rateLimit } from '@/backend/rate-limit/memory';
+import { createSupabaseServerClient } from '@/backend/supabase/server';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
 
 export type OrderFormState =
   | { status: 'idle' }
   | { status: 'field-error'; fieldErrors: Partial<Record<'ebookId' | 'bundleId' | 'name' | 'email' | 'mobile', string>> }
   | { status: 'error'; message: string }
-  | { status: 'success'; orderNumber: string };
+  | { status: 'success'; orderNumber: string; libraryLinkSent?: boolean };
+
+/**
+ * Best-effort library invite after a successful order: when the
+ * buyer ticked "Create my library account", email them a magic
+ * sign-in link. A failure here must never fail the order — the
+ * guest order page keeps working either way.
+ */
+async function maybeSendLibraryMagicLink(
+  formData: FormData,
+  email: string,
+): Promise<boolean> {
+  if (formData.get('createLibraryAccount') !== 'on') {
+    return false;
+  }
+
+  try {
+    const supabase = await createSupabaseServerClient();
+
+    if (!supabase) {
+      return false;
+    }
+
+    const sent = await sendLibraryMagicLink(
+      supabase,
+      email,
+      resolveAppOrigin(await headers()),
+    );
+
+    return sent.ok;
+  } catch {
+    logError('Checkout library magic link failed');
+    return false;
+  }
+}
 
 function extractFieldErrors(error: z.ZodError): Partial<Record<'ebookId' | 'bundleId' | 'name' | 'email' | 'mobile', string>> {
   const fieldErrors: Partial<Record<'ebookId' | 'bundleId' | 'name' | 'email' | 'mobile', string>> = {};
@@ -147,7 +187,17 @@ export async function createOrderAction(
     discountCode: typeof discountCode === 'string' ? discountCode : null,
   });
 
-  return mapOrderResult(result, country, 'ebook');
+  const mapped = mapOrderResult(result, country, 'ebook');
+
+  if (mapped.status === 'success') {
+    const libraryLinkSent = await maybeSendLibraryMagicLink(
+      formData,
+      parsed.data.email,
+    );
+    return { ...mapped, libraryLinkSent };
+  }
+
+  return mapped;
 }
 
 export async function createBundleOrderAction(
@@ -188,7 +238,17 @@ export async function createBundleOrderAction(
     discountCode: typeof discountCode === 'string' ? discountCode : null,
   });
 
-  return mapOrderResult(result, country, 'bundle');
+  const mapped = mapOrderResult(result, country, 'bundle');
+
+  if (mapped.status === 'success') {
+    const libraryLinkSent = await maybeSendLibraryMagicLink(
+      formData,
+      parsed.data.email,
+    );
+    return { ...mapped, libraryLinkSent };
+  }
+
+  return mapped;
 }
 
 export type DiscountPreviewState =

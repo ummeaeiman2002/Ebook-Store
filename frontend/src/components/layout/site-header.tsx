@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 const navigation = [
   { href: "/", label: "Home" },
   { href: "/ebooks", label: "Ebooks" },
+  { href: "/library", label: "My Library" },
   { href: "/privacy", label: "Privacy" },
   { href: "/terms", label: "Terms" },
 ];

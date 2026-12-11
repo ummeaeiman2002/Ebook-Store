@@ -4,9 +4,76 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSupabasePublicConfig } from "@/lib/env";
 
 const LOGIN_PATH = "/admin/login";
+const LIBRARY_LOGIN_PATH = "/library/login";
+
+function createProxySupabaseClient(
+  request: NextRequest,
+  config: NonNullable<ReturnType<typeof getSupabasePublicConfig>>,
+  onCookies: (response: NextResponse) => void,
+) {
+  return createServerClient(config.url, config.anonKey, {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll();
+      },
+      setAll(cookiesToSet) {
+        for (const { name, value } of cookiesToSet) {
+          request.cookies.set(name, value);
+        }
+
+        const response = NextResponse.next({ request });
+
+        for (const { name, value, options } of cookiesToSet) {
+          response.cookies.set(name, value, options);
+        }
+
+        onCookies(response);
+      },
+    },
+  });
+}
+
+async function libraryProxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+  const config = getSupabasePublicConfig();
+
+  if (!config) {
+    if (pathname === LIBRARY_LOGIN_PATH) {
+      return NextResponse.next();
+    }
+
+    const loginUrl = new URL(LIBRARY_LOGIN_PATH, request.url);
+    loginUrl.searchParams.set("error", "config");
+    loginUrl.searchParams.set("next", `${pathname}${search}`);
+    return NextResponse.redirect(loginUrl);
+  }
+
+  let response = NextResponse.next({ request });
+  const supabase = createProxySupabaseClient(request, config, (next) => {
+    response = next;
+  });
+
+  // Refreshes the session cookies; the library pages re-check the
+  // session server-side as defense in depth.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user && pathname !== LIBRARY_LOGIN_PATH) {
+    const loginUrl = new URL(LIBRARY_LOGIN_PATH, request.url);
+    loginUrl.searchParams.set("next", `${pathname}${search}`);
+    return NextResponse.redirect(loginUrl);
+  }
+
+  return response;
+}
 
 export default async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+
+  if (pathname.startsWith("/library")) {
+    return libraryProxy(request);
+  }
 
   if (!pathname.startsWith("/admin") || pathname === LOGIN_PATH) {
     return NextResponse.next();
@@ -22,24 +89,8 @@ export default async function proxy(request: NextRequest) {
   }
 
   let response = NextResponse.next({ request });
-
-  const supabase = createServerClient(config.url, config.anonKey, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(cookiesToSet) {
-        for (const { name, value } of cookiesToSet) {
-          request.cookies.set(name, value);
-        }
-
-        response = NextResponse.next({ request });
-
-        for (const { name, value, options } of cookiesToSet) {
-          response.cookies.set(name, value, options);
-        }
-      },
-    },
+  const supabase = createProxySupabaseClient(request, config, (next) => {
+    response = next;
   });
 
   const {
@@ -67,5 +118,5 @@ export default async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*"],
+  matcher: ["/admin/:path*", "/library/:path*"],
 };
