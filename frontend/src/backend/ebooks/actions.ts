@@ -30,14 +30,21 @@ function parseEbookForm(formData: FormData) {
     status: formData.get("status"),
     cover_path: normalizeOptionalPath(formData.get("cover_path")),
     pdf_path: normalizeOptionalPath(formData.get("pdf_path")),
+    release_at: formData.get("release_at") ?? "",
+    preorder_price_pkr: formData.get("preorder_price_pkr") ?? "",
+    preorder_price_usd: formData.get("preorder_price_usd") ?? "",
   });
 }
 
 /** Maps validated form values to the ebooks row shape. */
 function toEbookRow(input: z.infer<typeof ebookInputSchema>) {
-  const { price_usd, ...rest } = input;
+  const { price_usd, preorder_price_usd, ...rest } = input;
 
-  return { ...rest, price_usd_cents: price_usd };
+  return {
+    ...rest,
+    price_usd_cents: price_usd,
+    preorder_price_usd_cents: preorder_price_usd,
+  };
 }
 
 function unauthorizedState(): EbookFormState {
@@ -112,7 +119,14 @@ export async function createEbookAction(
     };
   }
 
-  if (parsed.data.status === "published" && !parsed.data.pdf_path) {
+  // A pre-order ebook may be published before its PDF is ready; the
+  // delivery guard blocks unlocking until release, by which time the
+  // PDF must be uploaded.
+  const inPreorder =
+    parsed.data.release_at !== null &&
+    new Date(parsed.data.release_at).getTime() > Date.now();
+
+  if (parsed.data.status === "published" && !parsed.data.pdf_path && !inPreorder) {
     return {
       status: "error",
       message: "Upload the PDF before publishing.",
@@ -200,7 +214,14 @@ export async function updateEbookAction(
     };
   }
 
-  if (parsed.data.status === "published" && !parsed.data.pdf_path) {
+  // A pre-order ebook may be published before its PDF is ready; the
+  // delivery guard blocks unlocking until release, by which time the
+  // PDF must be uploaded.
+  const inPreorder =
+    parsed.data.release_at !== null &&
+    new Date(parsed.data.release_at).getTime() > Date.now();
+
+  if (parsed.data.status === "published" && !parsed.data.pdf_path && !inPreorder) {
     return {
       status: "error",
       message: "Upload the PDF before publishing.",

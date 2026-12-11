@@ -178,6 +178,19 @@ export default async function AdminOrderDetailPage({
               <span className="text-muted-foreground">Amount</span>
               <span className="font-medium">{formatOrderAmount(order)}</span>
             </div>
+            {order.is_preorder ? (
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-muted-foreground">Pre-order</span>
+                <span className="text-right font-medium">
+                  Unlocks{" "}
+                  {order.ebook?.release_at
+                    ? formatDate(order.ebook.release_at)
+                    : order.release_at_snapshot
+                      ? formatDate(order.release_at_snapshot)
+                      : "on release"}
+                </span>
+              </div>
+            ) : null}
             <div className="flex items-start justify-between gap-3">
               <span className="text-muted-foreground">Order number</span>
               <span className="font-mono text-xs">{order.order_number}</span>

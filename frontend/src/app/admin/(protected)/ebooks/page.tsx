@@ -16,6 +16,9 @@ import { CatalogPagination } from "@/features/ebooks/components/catalog-paginati
 import { EbookCover } from "@/features/ebooks/components/ebook-cover";
 import { EbookStatusBadge } from "@/features/ebooks/components/admin/ebook-status-badge";
 import { formatDate, formatPkr, formatUsdCents } from "@/features/ebooks/format";
+import { Badge } from "@/components/ui/badge";
+import { formatReleaseDate, isEbookPreorder } from "@/features/ebooks/price";
+import { getPreorderCounts } from "@/backend/admin/queries";
 import { getAdminEbooks } from "@/backend/ebooks/queries";
 import { ebookStatusSchema } from "@/backend/ebooks/validation";
 
@@ -40,10 +43,13 @@ export default async function AdminEbooksPage({
   const parsedStatus = ebookStatusSchema.safeParse(params.status);
   const activeStatus = parsedStatus.success ? parsedStatus.data : undefined;
 
-  const result = await getAdminEbooks({
-    page: params.page,
-    status: activeStatus,
-  });
+  const [result, preorderCounts] = await Promise.all([
+    getAdminEbooks({
+      page: params.page,
+      status: activeStatus,
+    }),
+    getPreorderCounts(),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -181,7 +187,19 @@ export default async function AdminEbooksPage({
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <EbookStatusBadge status={ebook.status} />
+                        <div className="flex flex-col items-start gap-1">
+                          <EbookStatusBadge status={ebook.status} />
+                          {isEbookPreorder(ebook) && ebook.release_at ? (
+                            <>
+                              <Badge>Pre-Order</Badge>
+                              <span className="text-xs text-muted-foreground">
+                                Releases{" "}
+                                {formatReleaseDate(ebook.release_at)} ·{" "}
+                                {preorderCounts.get(ebook.id) ?? 0} pre-orders
+                              </span>
+                            </>
+                          ) : null}
+                        </div>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex flex-col">

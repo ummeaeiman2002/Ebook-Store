@@ -71,6 +71,105 @@ export const ebookInputSchema = z.object({
   status: ebookStatusSchema,
   cover_path: coverPathSchema,
   pdf_path: pdfPathSchema,
+  release_at: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) =>
+      value === undefined || value === "" ? null : value,
+    )
+    .pipe(
+      z
+        .string()
+        .refine((value) => Number.isFinite(Date.parse(value)), {
+          message: "Enter a valid release date and time.",
+        })
+        .transform((value) => new Date(value).toISOString())
+        .nullable(),
+    ),
+  preorder_price_pkr: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) =>
+      value === undefined || value === "" ? null : value,
+    )
+    .pipe(
+      z
+        .string()
+        .regex(/^\d+$/, "Use whole rupees only.")
+        .transform((value) => Number(value))
+        .pipe(z.number().int().min(0).max(1_000_000))
+        .nullable(),
+    ),
+  preorder_price_usd: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value === undefined || value === "" ? null : value))
+    .pipe(
+      z
+        .string()
+        .regex(/^\d{1,5}(\.\d{1,2})?$/, "Use dollars and up to two cents, e.g. 2.99.")
+        .transform((value) => Math.round(Number(value) * 100))
+        .pipe(
+          z
+            .number()
+            .int()
+            .min(50, "Pre-order USD price must be at least $0.50.")
+            .max(100_000, "Use $1,000 or less."),
+        )
+        .nullable(),
+    ),
+}).superRefine((value, ctx) => {
+  if (
+    value.preorder_price_pkr !== null &&
+    value.preorder_price_pkr >= value.price_pkr
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["preorder_price_pkr"],
+      message: "Pre-order PKR price must be lower than the regular price.",
+    });
+  }
+
+  if (value.preorder_price_usd !== null) {
+    if (value.price_usd === null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["preorder_price_usd"],
+        message: "Set a regular USD price before a pre-order USD price.",
+      });
+    } else if (value.preorder_price_usd >= value.price_usd) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["preorder_price_usd"],
+        message: "Pre-order USD price must be lower than the regular price.",
+      });
+    }
+  }
+
+  const hasPreorderPrice =
+    value.preorder_price_pkr !== null || value.preorder_price_usd !== null;
+
+  if (hasPreorderPrice && value.release_at === null) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["release_at"],
+      message: "Set a release date for the pre-order prices.",
+    });
+  }
+
+  if (
+    value.release_at !== null &&
+    new Date(value.release_at).getTime() <= Date.now()
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["release_at"],
+      message: "Release date must be in the future. Clear it once released.",
+    });
+  }
 });
 
 export type EbookInput = z.infer<typeof ebookInputSchema>;
@@ -142,7 +241,10 @@ export type EbookField =
   | "price_usd"
   | "status"
   | "cover_path"
-  | "pdf_path";
+  | "pdf_path"
+  | "release_at"
+  | "preorder_price_pkr"
+  | "preorder_price_usd";
 
 export type EbookFieldErrors = Partial<Record<EbookField, string>>;
 
@@ -155,6 +257,9 @@ const EBOOK_FIELDS = new Set<EbookField>([
   "status",
   "cover_path",
   "pdf_path",
+  "release_at",
+  "preorder_price_pkr",
+  "preorder_price_usd",
 ]);
 
 export function extractEbookFieldErrors(error: z.ZodError): EbookFieldErrors {

@@ -19,8 +19,9 @@ import {
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { EbookCover } from "@/features/ebooks/components/ebook-cover";
+import { ReleaseCountdown } from "@/features/ebooks/components/release-countdown";
 import { formatStorePrice } from "@/features/ebooks/format";
-import { resolveEbookPrice } from "@/features/ebooks/price";
+import { formatReleaseDate, resolveEbookPrice } from "@/features/ebooks/price";
 import { getPublishedEbookBySlug } from "@/backend/ebooks/queries";
 import { resolveStoreCurrency } from "@/backend/currency/resolver";
 import { buildLocalPriceDisplay } from "@/backend/currency/display";
@@ -112,6 +113,7 @@ export default async function EbookDetailPage({
         <div className="space-y-8">
           <div className="space-y-4">
             <div className="flex flex-wrap gap-2">
+              {price.isPreorder ? <Badge>Pre-Order</Badge> : null}
               <Badge variant="secondary">
                 <ShieldCheck aria-hidden="true" />
                 Personalized PDF
@@ -127,11 +129,24 @@ export default async function EbookDetailPage({
                 {ebook.title}
               </h1>
               <div className="space-y-1">
+                {price.isPreorder && price.regularAmount > price.amount ? (
+                  <p className="text-base text-muted-foreground line-through">
+                    {formatStorePrice(price.currency, price.regularAmount)}
+                  </p>
+                ) : null}
                 <p className="text-2xl font-semibold">
                   {price.currency === "USD" && localPrice
                     ? localPrice.primary
                     : formatStorePrice(price.currency, price.amount)}
                 </p>
+                {price.isPreorder && price.releaseAt ? (
+                  <p className="text-sm text-muted-foreground">
+                    Pre-order price. Releases on{" "}
+                    {formatReleaseDate(price.releaseAt)}
+                    {" · "}
+                    <ReleaseCountdown releaseAt={price.releaseAt} />
+                  </p>
+                ) : null}
                 {price.currency === "USD" && localPrice ? (
                   <p className="text-sm text-muted-foreground">
                     {localPrice.note}
@@ -160,10 +175,13 @@ export default async function EbookDetailPage({
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Buy this ebook</CardTitle>
+              <CardTitle className="text-base">
+                {price.isPreorder ? "Pre-order this ebook" : "Buy this ebook"}
+              </CardTitle>
               <CardDescription>
-                Complete checkout to receive a personalized copy with a secure,
-                expiring download link.
+                {price.isPreorder && price.releaseAt
+                  ? `Pay the pre-order price now. Your personalized copy unlocks on ${formatReleaseDate(price.releaseAt)}.`
+                  : "Complete checkout to receive a personalized copy with a secure, expiring download link."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -172,7 +190,7 @@ export default async function EbookDetailPage({
                 className="w-full"
                 render={<Link href={`/checkout/${ebook.id}`} />}
               >
-                Continue to checkout
+                {price.isPreorder ? "Pre-Order Now" : "Continue to checkout"}
               </Button>
 
               <ul className="space-y-2 text-xs text-muted-foreground">

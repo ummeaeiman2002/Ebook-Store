@@ -59,6 +59,12 @@ export type Ebook = {
   price_usd_cents: number | null;
   cover_path: string | null;
   pdf_path: string | null;
+  /** Release moment for pre-orders; null means already released. */
+  release_at: string | null;
+  /** PKR price charged while release_at is in the future. */
+  preorder_price_pkr: number | null;
+  /** USD price (cents) charged while release_at is in the future. */
+  preorder_price_usd_cents: number | null;
   status: EbookStatus;
   created_at: string;
   updated_at: string;
@@ -77,6 +83,9 @@ export type PublishedEbook = Pick<
   | "price_pkr"
   | "price_usd_cents"
   | "cover_path"
+  | "release_at"
+  | "preorder_price_pkr"
+  | "preorder_price_usd_cents"
   | "created_at"
   | "updated_at"
 >;
@@ -100,6 +109,10 @@ export type Order = {
   /** USD cents when currency is USD, null otherwise. */
   amount_usd_cents: number | null;
   currency: StoreCurrency;
+  /** True when the order was placed during the ebook's pre-order window. */
+  is_preorder?: boolean;
+  /** Ebook release date known when the order was placed. */
+  release_at_snapshot?: string | null;
   status: OrderStatus;
   created_at: string;
   updated_at: string;

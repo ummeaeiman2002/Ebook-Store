@@ -15,7 +15,7 @@ import {
 import { CheckoutForm } from '@/components/checkout/checkout-form';
 import { EbookCover } from '@/features/ebooks/components/ebook-cover';
 import { formatStorePrice } from '@/features/ebooks/format';
-import { resolveEbookPrice } from '@/features/ebooks/price';
+import { formatReleaseDate, resolveEbookPrice } from '@/features/ebooks/price';
 import { createSupabaseServerClient } from '@/backend/supabase/server';
 import { resolveStoreCurrency } from '@/backend/currency/resolver';
 import { buildLocalPriceDisplay } from '@/backend/currency/display';
@@ -56,7 +56,7 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
 
   const { data: ebook, error } = await supabase
     .from('ebooks')
-    .select('id,title,slug,description,price_pkr,price_usd_cents,cover_path,status')
+    .select('id,title,slug,description,price_pkr,price_usd_cents,cover_path,release_at,preorder_price_pkr,preorder_price_usd_cents,status')
     .eq('id', ebookId)
     .maybeSingle();
 
@@ -113,7 +113,7 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <CheckoutForm ebookId={ebook.id} />
+            <CheckoutForm ebookId={ebook.id} isPreorder={price.isPreorder} />
           </CardContent>
         </Card>
 
@@ -129,11 +129,22 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
               </div>
               <div className="space-y-1">
                 <p className="font-medium">{ebook.title}</p>
+                {price.isPreorder && price.regularAmount > price.amount ? (
+                  <p className="text-xs text-muted-foreground line-through">
+                    {formatStorePrice(price.currency, price.regularAmount)}
+                  </p>
+                ) : null}
                 <p className="text-sm text-muted-foreground">
                   {price.currency === 'USD' && localPrice
                     ? localPrice.primary
                     : formatStorePrice(price.currency, price.amount)}
                 </p>
+                {price.isPreorder && price.releaseAt ? (
+                  <p className="text-xs text-muted-foreground">
+                    Pre-order price. Your ebook unlocks on{' '}
+                    {formatReleaseDate(price.releaseAt)}.
+                  </p>
+                ) : null}
                 {price.currency === 'USD' && localPrice ? (
                   <p className="text-xs text-muted-foreground">
                     {localPrice.note}

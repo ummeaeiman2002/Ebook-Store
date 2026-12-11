@@ -13,9 +13,10 @@ const initialState: OrderFormState = { status: 'idle' };
 
 type CheckoutFormProps = {
   ebookId: string;
+  isPreorder?: boolean;
 };
 
-export function CheckoutForm({ ebookId }: CheckoutFormProps) {
+export function CheckoutForm({ ebookId, isPreorder = false }: CheckoutFormProps) {
   const [state, formAction, pending] = useActionState(createOrderAction, initialState);
 
   if (state.status === 'success') {
@@ -130,7 +131,11 @@ export function CheckoutForm({ ebookId }: CheckoutFormProps) {
       </p>
 
       <Button type="submit" className="w-full" disabled={pending}>
-        {pending ? 'Creating order...' : 'Create order'}
+        {pending
+          ? 'Creating order...'
+          : isPreorder
+            ? 'Pre-Order Now'
+            : 'Create order'}
       </Button>
     </form>
   );

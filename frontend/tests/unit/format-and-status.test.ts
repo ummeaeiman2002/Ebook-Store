@@ -32,10 +32,16 @@ describe('formatting', () => {
     expect(resolveEbookPrice(dualPriced, 'PKR')).toEqual({
       currency: 'PKR',
       amount: 1500,
+      isPreorder: false,
+      regularAmount: 1500,
+      releaseAt: null,
     });
     expect(resolveEbookPrice(dualPriced, 'USD')).toEqual({
       currency: 'USD',
       amount: 499,
+      isPreorder: false,
+      regularAmount: 499,
+      releaseAt: null,
     });
 
     const pkrOnly = { price_pkr: 1500, price_usd_cents: null };
@@ -43,10 +49,16 @@ describe('formatting', () => {
     expect(resolveEbookPrice(pkrOnly, 'USD')).toEqual({
       currency: 'PKR',
       amount: 1500,
+      isPreorder: false,
+      regularAmount: 1500,
+      releaseAt: null,
     });
     expect(resolveEbookPrice(pkrOnly, 'PKR')).toEqual({
       currency: 'PKR',
       amount: 1500,
+      isPreorder: false,
+      regularAmount: 1500,
+      releaseAt: null,
     });
   });
 

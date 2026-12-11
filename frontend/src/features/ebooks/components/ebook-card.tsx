@@ -10,9 +10,11 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import type { PublishedEbook, StoreCurrency } from "@/types/domain";
+import { Badge } from "@/components/ui/badge";
 import { EbookCover } from "./ebook-cover";
+import { ReleaseCountdown } from "./release-countdown";
 import { formatStorePrice } from "../format";
-import { resolveEbookPrice } from "../price";
+import { formatReleaseDate, resolveEbookPrice } from "../price";
 
 type LocalPriceDisplay = {
   /** e.g. "£3.94" */
@@ -55,6 +57,11 @@ export function EbookCard({
       </Link>
 
       <CardHeader>
+        {price.isPreorder ? (
+          <div>
+            <Badge>Pre-Order</Badge>
+          </div>
+        ) : null}
         <CardTitle className="text-lg">
           <Link
             href={`/ebooks/${ebook.slug}`}
@@ -70,11 +77,23 @@ export function EbookCard({
 
       <CardContent className="mt-auto flex items-center justify-between gap-3">
         <span className="flex flex-col">
+          {price.isPreorder && price.regularAmount > price.amount ? (
+            <span className="text-xs text-muted-foreground line-through">
+              {formatStorePrice(price.currency, price.regularAmount)}
+            </span>
+          ) : null}
           <span className="text-base font-semibold">
             {price.currency === "USD" && localPrice
               ? localPrice.primary
               : formatStorePrice(price.currency, price.amount)}
           </span>
+          {price.isPreorder && price.releaseAt ? (
+            <span className="text-xs text-muted-foreground">
+              Releases on {formatReleaseDate(price.releaseAt)}
+              {" · "}
+              <ReleaseCountdown releaseAt={price.releaseAt} />
+            </span>
+          ) : null}
           {price.currency === "USD" && localPrice ? (
             <span className="text-xs text-muted-foreground">
               {localPrice.note}

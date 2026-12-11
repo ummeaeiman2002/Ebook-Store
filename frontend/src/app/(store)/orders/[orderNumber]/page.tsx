@@ -23,6 +23,8 @@ import {
   detectRequestCountry,
 } from '@/backend/currency/resolver';
 import { formatOrderAmount, orderChargeAmount } from '@/features/orders/format';
+import { ReleaseCountdown } from '@/features/ebooks/components/release-countdown';
+import { formatReleaseDate, isEbookPreorder } from '@/features/ebooks/price';
 import { OrderDeliveryPanel } from '@/features/orders/components/order-delivery-panel';
 import { OrderPaymentPanel } from '@/features/orders/components/order-payment-panel';
 import { PolarPaymentPanel } from '@/features/orders/components/polar-payment-panel';
@@ -171,6 +173,10 @@ export default async function OrderPage({ params }: OrderPageProps) {
     ? getManualPaymentConfig('PKR')
     : null;
   const polarConfigured = getPolarConfig() !== null;
+  // Pre-orders follow the ebook's current release date; the order
+  // snapshot is the fallback if the date was cleared after purchase.
+  const releaseAt = ebook.release_at ?? order.release_at_snapshot;
+  const awaitingRelease = isEbookPreorder({ release_at: releaseAt });
 
   return (
     <main id="main-content" className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6">
@@ -191,9 +197,11 @@ export default async function OrderPage({ params }: OrderPageProps) {
             <CardHeader>
               <CardTitle>Payment</CardTitle>
               <CardDescription>
-                {orderCurrency === 'USD'
-                  ? 'Pay securely by card. Your download unlocks as soon as the payment is confirmed.'
-                  : 'Pay the store owner directly from your bank or wallet app, then upload your payment screenshot for verification.'}
+                {awaitingRelease && releaseAt
+                  ? `This is a pre-order at the pre-order price. Pay now and your ebook unlocks on ${formatReleaseDate(releaseAt)}.`
+                  : orderCurrency === 'USD'
+                    ? 'Pay securely by card. Your download unlocks as soon as the payment is confirmed.'
+                    : 'Pay the store owner directly from your bank or wallet app, then upload your payment screenshot for verification.'}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -221,7 +229,30 @@ export default async function OrderPage({ params }: OrderPageProps) {
           </Card>
         )}
 
-        {order.status === 'paid' && (
+        {order.status === 'paid' && awaitingRelease && releaseAt && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Pre-booked</CardTitle>
+              <CardDescription>
+                Your payment is confirmed. Your ebook will unlock on{' '}
+                {formatReleaseDate(releaseAt)}.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2 text-sm text-muted-foreground">
+              <p>
+                <ReleaseCountdown releaseAt={releaseAt} />
+              </p>
+              <p>
+                On the release date, come back to this page and confirm
+                your mobile number and email address. Your personalized
+                PDF will be prepared then, with a one-time download link
+                that expires in 10 minutes.
+              </p>
+            </CardContent>
+          </Card>
+        )}
+
+        {order.status === 'paid' && !awaitingRelease && (
           <Card>
             <CardHeader>
               <CardTitle>Your ebook</CardTitle>

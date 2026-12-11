@@ -21,6 +21,7 @@ type PurchaseRow = {
 
 export type PrepareDeliveryResult =
   | { status: 'ok'; token: string; expiresAt: string }
+  | { status: 'preorder-not-released'; releaseAt: string }
   | { status: 'not-paid' }
   | { status: 'not-found' }
   | { status: 'link-already-issued' }
@@ -82,7 +83,7 @@ export async function prepareBuyerDelivery(
         .maybeSingle(),
       supabase
         .from('ebooks')
-        .select('title,pdf_path')
+        .select('title,pdf_path,release_at')
         .eq('id', order.ebook_id)
         .maybeSingle(),
     ]);
@@ -97,6 +98,17 @@ export async function prepareBuyerDelivery(
 
   if (!buyer || !ebook) {
     return { status: 'error' };
+  }
+
+  // Pre-order guard: no PDF is generated and no link is issued before
+  // the ebook's current release moment. Orders follow the ebook's
+  // release_at, so moving the date moves every pre-order with it.
+  if (ebook.release_at) {
+    const release = new Date(ebook.release_at).getTime();
+
+    if (Number.isFinite(release) && release > Date.now()) {
+      return { status: 'preorder-not-released', releaseAt: ebook.release_at };
+    }
   }
 
   // The watermark identity comes from the checkout snapshot on the order,

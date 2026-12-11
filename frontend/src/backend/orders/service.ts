@@ -25,7 +25,7 @@ export async function createOrder(
 ): Promise<CreateOrderResult> {
   const { data: ebook, error: ebookError } = await supabase
     .from('ebooks')
-    .select('id,title,slug,description,price_pkr,price_usd_cents,cover_path,pdf_path,status,created_at,updated_at')
+    .select('id,title,slug,description,price_pkr,price_usd_cents,cover_path,pdf_path,release_at,preorder_price_pkr,preorder_price_usd_cents,status,created_at,updated_at')
     .eq('id', input.ebookId)
     .maybeSingle();
 
@@ -44,9 +44,25 @@ export async function createOrder(
 
   // Prices always come from the server-side row, never the browser. The
   // order snapshots the amount in the currency it will be charged in.
+  // During the pre-order window the preorder price applies; the snapshot
+  // keeps that amount even after the regular price takes over.
   const isUsd = input.currency === 'USD';
+  const now = new Date();
+  const releaseAt = ebook.release_at ? new Date(ebook.release_at) : null;
+  const isPreorder =
+    releaseAt !== null &&
+    Number.isFinite(releaseAt.getTime()) &&
+    releaseAt.getTime() > now.getTime();
+  const effectivePkr =
+    isPreorder && ebook.preorder_price_pkr != null
+      ? ebook.preorder_price_pkr
+      : ebook.price_pkr;
+  const effectiveUsdCents =
+    isPreorder && ebook.preorder_price_usd_cents != null
+      ? ebook.preorder_price_usd_cents
+      : ebook.price_usd_cents;
 
-  if (isUsd && ebook.price_usd_cents === null) {
+  if (isUsd && effectiveUsdCents === null) {
     return { status: 'currency-unavailable' };
   }
 
@@ -93,9 +109,11 @@ export async function createOrder(
         order_number: orderNumber,
         ebook_id: ebook.id,
         buyer_id: buyer.id,
-        amount_pkr: isUsd ? null : ebook.price_pkr,
-        amount_usd_cents: isUsd ? ebook.price_usd_cents : null,
+        amount_pkr: isUsd ? null : effectivePkr,
+        amount_usd_cents: isUsd ? effectiveUsdCents : null,
         currency: input.currency,
+        is_preorder: isPreorder,
+        release_at_snapshot: isPreorder ? ebook.release_at : null,
         status: 'pending_payment',
         buyer_name_snapshot: input.name,
         buyer_mobile_snapshot: input.mobile,

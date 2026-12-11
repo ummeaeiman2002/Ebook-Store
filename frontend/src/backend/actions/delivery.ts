@@ -116,6 +116,18 @@ export async function prepareDeliveryAction(
         message:
           'A download link has already been issued for this order. This link works once and expires in 10 minutes. If it has expired, contact the store owner to request a new one.',
       };
+    case 'preorder-not-released':
+      return {
+        status: 'error',
+        message: `This ebook is pre-booked and will unlock on ${new Date(
+          result.releaseAt,
+        ).toLocaleDateString('en-GB', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+          timeZone: 'Asia/Karachi',
+        })}. Please come back on the release date.`,
+      };
     case 'not-paid':
       return {
         status: 'error',

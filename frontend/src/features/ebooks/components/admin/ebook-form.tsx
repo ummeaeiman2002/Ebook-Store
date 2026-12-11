@@ -237,6 +237,121 @@ export function EbookForm({ mode, ebook }: EbookFormProps) {
             </div>
 
             <div className="space-y-2">
+              <Label htmlFor="release_at">Release date (pre-order, optional)</Label>
+              <Input
+                id="release_at"
+                name="release_at"
+                type="datetime-local"
+                defaultValue={
+                  ebook?.release_at
+                    ? new Date(ebook.release_at)
+                        .toISOString()
+                        .slice(0, 16)
+                    : ""
+                }
+                aria-invalid={Boolean(state.fieldErrors.release_at)}
+                aria-describedby={
+                  state.fieldErrors.release_at
+                    ? "release-at-error"
+                    : "release-at-hint"
+                }
+              />
+              {state.fieldErrors.release_at ? (
+                <p id="release-at-error" className="text-xs text-destructive">
+                  {state.fieldErrors.release_at}
+                </p>
+              ) : (
+                <p
+                  id="release-at-hint"
+                  className="text-xs text-muted-foreground"
+                >
+                  Set a future date to sell this ebook as a pre-order.
+                  Buyers unlock it on this date. Clear it after release.
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="preorder_price_pkr">
+                Pre-order price (PKR, optional)
+              </Label>
+              <Input
+                id="preorder_price_pkr"
+                name="preorder_price_pkr"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={1_000_000}
+                step={1}
+                placeholder="e.g. 600"
+                defaultValue={ebook?.preorder_price_pkr ?? ""}
+                aria-invalid={Boolean(state.fieldErrors.preorder_price_pkr)}
+                aria-describedby={
+                  state.fieldErrors.preorder_price_pkr
+                    ? "preorder-pkr-error"
+                    : "preorder-pkr-hint"
+                }
+              />
+              {state.fieldErrors.preorder_price_pkr ? (
+                <p
+                  id="preorder-pkr-error"
+                  className="text-xs text-destructive"
+                >
+                  {state.fieldErrors.preorder_price_pkr}
+                </p>
+              ) : (
+                <p
+                  id="preorder-pkr-hint"
+                  className="text-xs text-muted-foreground"
+                >
+                  Lower than the regular PKR price. Applies until release.
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="preorder_price_usd">
+                Pre-order price (USD, optional)
+              </Label>
+              <Input
+                id="preorder_price_usd"
+                name="preorder_price_usd"
+                type="number"
+                inputMode="decimal"
+                min={0.5}
+                max={1000}
+                step={0.01}
+                placeholder="e.g. 2.99"
+                defaultValue={
+                  ebook?.preorder_price_usd_cents != null
+                    ? (ebook.preorder_price_usd_cents / 100).toFixed(2)
+                    : ""
+                }
+                aria-invalid={Boolean(state.fieldErrors.preorder_price_usd)}
+                aria-describedby={
+                  state.fieldErrors.preorder_price_usd
+                    ? "preorder-usd-error"
+                    : "preorder-usd-hint"
+                }
+              />
+              {state.fieldErrors.preorder_price_usd ? (
+                <p
+                  id="preorder-usd-error"
+                  className="text-xs text-destructive"
+                >
+                  {state.fieldErrors.preorder_price_usd}
+                </p>
+              ) : (
+                <p
+                  id="preorder-usd-hint"
+                  className="text-xs text-muted-foreground"
+                >
+                  Lower than the regular USD price. Applies until release.
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-2">
               <Label htmlFor="status">Publication status</Label>
               <Select
                 id="status"

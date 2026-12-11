@@ -34,12 +34,18 @@ export type PublicOrder = {
   currency: StoreCurrency;
   status: OrderStatus;
   created_at: string;
+  /** True when the order was placed during the pre-order window. */
+  is_preorder: boolean;
+  /** Release date known when the order was placed. */
+  release_at_snapshot: string | null;
 };
 
 export type PublicOrderEbook = {
   id: string;
   title: string;
   slug: string;
+  /** The ebook's current release moment (orders follow this date). */
+  release_at: string | null;
 };
 
 export type PublicOrderBuyer = {
@@ -99,6 +105,9 @@ type PublicOrderRow = {
   manual_payment_reference: string | null;
   manual_payment_submitted_at: string | null;
   manual_payment_rejection_reason: string | null;
+  order_is_preorder: boolean | null;
+  order_release_at_snapshot: string | null;
+  ebook_release_at: string | null;
 };
 
 function parseManualPaymentStatus(
@@ -162,11 +171,14 @@ export const getOrderByNumber = cache(
         currency,
         status: row.order_status,
         created_at: row.order_created_at,
+        is_preorder: row.order_is_preorder ?? false,
+        release_at_snapshot: row.order_release_at_snapshot,
       },
       ebook: {
         id: row.ebook_id,
         title: row.ebook_title,
         slug: row.ebook_slug,
+        release_at: row.ebook_release_at,
       },
       buyer: {
         name: row.buyer_name,
@@ -316,6 +328,8 @@ export type AdminOrderDetail = {
     amount_pkr: number | null;
     amount_usd_cents: number | null;
     currency: string;
+    is_preorder: boolean;
+    release_at_snapshot: string | null;
     status: OrderStatus;
     created_at: string;
     updated_at: string;
@@ -330,6 +344,7 @@ export type AdminOrderDetail = {
       id: string;
       title: string;
       slug: string;
+      release_at: string | null;
     } | null;
   };
   purchase: {
@@ -364,7 +379,7 @@ export async function getAdminOrderDetail(
   const { data: order, error: orderError } = await supabase
     .from('orders')
     .select(
-      'id,order_number,ebook_id,buyer_id,amount_pkr,amount_usd_cents,currency,status,created_at,updated_at,buyer:buyers(id,name,email,mobile,created_at),ebook:ebooks(id,title,slug)',
+      'id,order_number,ebook_id,buyer_id,amount_pkr,amount_usd_cents,currency,is_preorder,release_at_snapshot,status,created_at,updated_at,buyer:buyers(id,name,email,mobile,created_at),ebook:ebooks(id,title,slug,release_at)',
     )
     .eq('id', orderId)
     .maybeSingle();

@@ -47,3 +47,34 @@ export async function getAdminOverview(): Promise<AdminOverview | null> {
     activeDownloads: downloads.count ?? 0,
   };
 }
+
+/**
+ * Paid pre-order counts per ebook, for the admin ebook list. Returns a
+ * map of ebook id to paid pre-order count; empty on any failure.
+ */
+export async function getPreorderCounts(): Promise<Map<string, number>> {
+  const supabase = await createSupabaseServerClient();
+
+  if (!supabase) {
+    return new Map();
+  }
+
+  const { data, error } = await supabase
+    .from('orders')
+    .select('ebook_id')
+    .eq('is_preorder', true)
+    .eq('status', 'paid');
+
+  if (error) {
+    logError('Preorder counts query failed', { code: error.code });
+    return new Map();
+  }
+
+  const counts = new Map<string, number>();
+
+  for (const row of (data ?? []) as Array<{ ebook_id: string }>) {
+    counts.set(row.ebook_id, (counts.get(row.ebook_id) ?? 0) + 1);
+  }
+
+  return counts;
+}
