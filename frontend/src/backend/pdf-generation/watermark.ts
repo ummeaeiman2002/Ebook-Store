@@ -13,14 +13,14 @@ function clamp(value: number, min: number, max: number): number {
 // Tilted watermark across the page, in the classic diagonal style.
 // pdf-lib rotates counterclockwise, so +30 degrees slopes the text upward
 // to the right (the same visual tilt as CSS rotate(-30deg)).
-// A single identity block sits at the center of the page: the email line
-// (the largest line) is centered, with the mobile number below it after a
-// clear gap, at near-full page width so cropping or patching out the
-// watermark would visibly damage the page; low opacity keeps the novel
-// text clearly readable underneath.
+// A single identity block sits exactly at the center of the page: the
+// email line (the largest line) is centered on the page center at about
+// the full page width, with the mobile number below it after a clear
+// gap; low opacity keeps the novel text clearly readable underneath.
 const WATERMARK_ANGLE_DEGREES = 30;
 const WATERMARK_OPACITY = 0.14;
-const WATERMARK_WIDTH_RATIO = 0.95;
+// The email line spans about the full page width along the tilt.
+const WATERMARK_WIDTH_RATIO = 1.0;
 // The mobile line is set smaller than the email line so the email stays
 // the dominant identity mark.
 const WATERMARK_SECONDARY_SIZE_RATIO = 0.62;
@@ -36,9 +36,6 @@ export async function applyWatermark(
   const pdfDoc = await PDFDocument.load(inputPdfBytes);
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const pages = pdfDoc.getPages();
-  const angleRad = (WATERMARK_ANGLE_DEGREES * Math.PI) / 180;
-  const cos = Math.cos(angleRad);
-  const sin = Math.sin(angleRad);
 
   for (let i = 0; i < pages.length; i += 1) {
     const page = pages[i];
@@ -50,19 +47,26 @@ export async function applyWatermark(
     const centerX = size.width / 2;
     const centerY = size.height / 2;
 
-    // Single large diagonal watermark block at the page center: size the
-    // email line (first line) so it spans nearly the full page width,
-    // keeping the novel text readable underneath at low opacity.
+    // Size the email line (first line) to about the full page width
+    // along the tilt, keeping the novel text readable underneath at low
+    // opacity.
+    const angleRad = (WATERMARK_ANGLE_DEGREES * Math.PI) / 180;
+    const cos = Math.cos(angleRad);
+    const sin = Math.sin(angleRad);
     const targetWidth = size.width * WATERMARK_WIDTH_RATIO;
     const emailLine = watermarkLines[0] ?? ' ';
     const emailUnitWidth = font.widthOfTextAtSize(emailLine || ' ', 100);
-    const emailFontSize = clamp((targetWidth / emailUnitWidth) * 100, 24, 96);
-    const emailTextHeight = font.heightAtSize(emailFontSize);
+    const emailFontSize = clamp((targetWidth / emailUnitWidth) * 100, 24, 160);
+    // Visual text height above the baseline (ascender only): glyphs sit
+    // between the baseline and the ascender, so half of this is the true
+    // visual center offset. Using the full height (with descender) would
+    // place the glyphs below the intended center.
+    const emailTextHeight = font.heightAtSize(emailFontSize, { descender: false });
 
     // Line centers are offset along the direction perpendicular to the
     // tilted text, so the gap between lines stays even across the block.
-    // The email line sits exactly on the page center; each following line
-    // sits below the previous one with a clear gap between them.
+    // The email line's center sits exactly on the page center; each
+    // following line sits below the previous one with a clear gap.
     const perpX = -sin;
     const perpY = cos;
     let prevCenterX = centerX;
@@ -78,10 +82,10 @@ export async function applyWatermark(
         fontSize = Math.min(fontSize, (targetWidth / unitWidth) * 100);
       }
       const textWidth = font.widthOfTextAtSize(line, fontSize);
-      const textHeight = font.heightAtSize(fontSize);
+      const textHeight = font.heightAtSize(fontSize, { descender: false });
 
-      let lineCenterX = centerX;
-      let lineCenterY = centerY;
+      let lineCenterX = prevCenterX;
+      let lineCenterY = prevCenterY;
       if (index > 0) {
         const centerDistance =
           (prevTextHeight + textHeight) / 2 +
