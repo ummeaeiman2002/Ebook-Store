@@ -33,6 +33,9 @@ function parseEbookForm(formData: FormData) {
     release_at: formData.get("release_at") ?? "",
     preorder_price_pkr: formData.get("preorder_price_pkr") ?? "",
     preorder_price_usd: formData.get("preorder_price_usd") ?? "",
+    // An unchecked checkbox sends nothing at all.
+    sample_enabled: formData.get("sample_enabled") !== null,
+    sample_page_count: formData.get("sample_page_count") ?? "",
   });
 }
 
@@ -286,10 +289,14 @@ export async function updateEbookAction(
     existing.cover_path !== parsed.data.cover_path ? existing.cover_path : null;
   const replacedPdf =
     existing.pdf_path !== parsed.data.pdf_path ? existing.pdf_path : null;
+  // A replaced PDF invalidates the cached sample (its cache key no
+  // longer matches); remove the stale file now. Page-count or title
+  // changes leave the file for the sample service to supersede.
+  const staleSample = replacedPdf ? existing.sample_path : null;
 
   await Promise.all([
     removeUploads(supabase, "covers", [replacedCover]),
-    removeUploads(supabase, "ebooks", [replacedPdf]),
+    removeUploads(supabase, "ebooks", [replacedPdf, staleSample]),
   ]);
 
   await recordEbookAudit(supabase, "ebook.updated", ebookId, {

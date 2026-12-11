@@ -3,13 +3,14 @@ import 'server-only';
 import {
   degrees,
   PDFDocument,
+  PDFName,
   rgb,
   StandardFonts,
   type PDFFont,
   type PDFPage,
 } from 'pdf-lib';
 
-import { WATERMARK_WARNING } from './constants';
+import { SAMPLE_FOOTER_WARNING, SAMPLE_WATERMARK_LINES, WATERMARK_WARNING } from './constants';
 
 /**
  * pdf-lib standard fonts only encode WinAnsi characters; drawText
@@ -86,6 +87,7 @@ function stampWatermarkOnPage(
   page: PDFPage,
   font: PDFFont,
   rawWatermarkLines: string[],
+  footerWarning: string = WATERMARK_WARNING,
 ): void {
   const watermarkLines = rawWatermarkLines.map(sanitizePdfText);
   const { width, height } = page.getSize();
@@ -164,26 +166,27 @@ function stampWatermarkOnPage(
     prevTextHeight = textHeight;
   });
 
-  stampFooterWarning(page, font, size);
+  stampFooterWarning(page, font, size, footerWarning);
 }
 
 function stampFooterWarning(
   page: PDFPage,
   font: PDFFont,
   size: { width: number; height: number },
+  warning: string = WATERMARK_WARNING,
 ): void {
   // Footer warning, shrunk to fit the page width when needed.
   let footerFontSize = clamp(Math.min(size.width, size.height) * 0.01, 8, 11);
   const maxFooterWidth = size.width * 0.92;
-  const rawFooterWidth = font.widthOfTextAtSize(WATERMARK_WARNING, footerFontSize);
+  const rawFooterWidth = font.widthOfTextAtSize(warning, footerFontSize);
   if (rawFooterWidth > maxFooterWidth) {
     footerFontSize = Math.max(6, (footerFontSize * maxFooterWidth) / rawFooterWidth);
   }
-  const footerWidth = font.widthOfTextAtSize(WATERMARK_WARNING, footerFontSize);
+  const footerWidth = font.widthOfTextAtSize(warning, footerFontSize);
   const footerX = size.width / 2 - footerWidth / 2;
   const footerY = Math.max(12, size.height * 0.06);
 
-  page.drawText(WATERMARK_WARNING, {
+  page.drawText(warning, {
     x: footerX,
     y: footerY,
     size: footerFontSize,
@@ -376,4 +379,122 @@ export async function personalizePdf(
   });
 
   return pdfDoc.save();
+}
+
+export type SamplePdfArgs = {
+  ebookTitle: string;
+  pageCount: number;
+};
+
+// Final page of every free sample: closes the excerpt and points the
+// reader at the store, in the same visual style as the license page.
+function drawSampleEndPage(
+  page: PDFPage,
+  font: PDFFont,
+  boldFont: PDFFont,
+  ebookTitle: string,
+): void {
+  const { width, height } = page.getSize();
+  const margin = width * 0.12;
+  const contentWidth = width - margin * 2;
+  let y = height * 0.78;
+
+  drawCenteredText(page, 'Huma Qureshi Ebooks', y, boldFont, 22, rgb(0.05, 0.23, 0.18));
+  y -= 14;
+  page.drawLine({
+    start: { x: margin, y },
+    end: { x: width - margin, y },
+    thickness: 1.5,
+    color: rgb(0.79, 0.64, 0.15),
+  });
+  y -= 52;
+
+  drawCenteredText(page, 'End of free sample', y, boldFont, 18);
+  y -= 40;
+
+  for (const line of wrapText(
+    `Read the complete novel: ${ebookTitle}`,
+    boldFont,
+    15,
+    contentWidth,
+  )) {
+    drawCenteredText(page, line, y, boldFont, 15);
+    y -= 22;
+  }
+
+  y -= 16;
+
+  const invitation =
+    'This was a free sample. The complete ebook is available at ' +
+    'Huma Qureshi Ebooks (store.humaqureshinovels.com), delivered as a ' +
+    'personalized PDF with a secure private download.';
+
+  for (const line of wrapText(invitation, font, 12, contentWidth)) {
+    drawCenteredText(page, line, y, font, 12, rgb(0.25, 0.25, 0.25));
+    y -= 19;
+  }
+
+  stampFooterWarning(page, font, { width, height }, SAMPLE_FOOTER_WARNING);
+}
+
+/**
+ * Builds a free sample from the opening pages of the source PDF: the
+ * first `pageCount` pages (fewer when the book is shorter), each
+ * stamped with the diagonal free-sample watermark, plus a closing
+ * page that points readers to the store. Copied pages have their
+ * annotations and additional actions stripped, so links or scripts
+ * embedded in the source cannot ride along into a publicly served
+ * file. Throws when the source has no pages or cannot be parsed.
+ */
+export async function buildSamplePdf(
+  inputPdfBytes: Uint8Array,
+  args: SamplePdfArgs,
+): Promise<Uint8Array> {
+  const sourceDoc = await PDFDocument.load(inputPdfBytes);
+  const totalPages = sourceDoc.getPageCount();
+
+  if (totalPages === 0) {
+    throw new Error('Source PDF has no pages.');
+  }
+
+  const requested = Number.isFinite(args.pageCount)
+    ? Math.floor(args.pageCount)
+    : 1;
+  const samplePages = clamp(requested, 1, totalPages);
+  const indices = Array.from({ length: samplePages }, (_, index) => index);
+
+  const sampleDoc = await PDFDocument.create();
+  const copiedPages = await sampleDoc.copyPages(sourceDoc, indices);
+
+  for (const page of copiedPages) {
+    page.node.delete(PDFName.of('Annots'));
+    page.node.delete(PDFName.of('AA'));
+    sampleDoc.addPage(page);
+  }
+
+  const font = await sampleDoc.embedFont(StandardFonts.Helvetica);
+  const boldFont = await sampleDoc.embedFont(StandardFonts.HelveticaBold);
+
+  for (const page of sampleDoc.getPages()) {
+    stampWatermarkOnPage(page, font, SAMPLE_WATERMARK_LINES, SAMPLE_FOOTER_WARNING);
+  }
+
+  const lastPage = copiedPages[copiedPages.length - 1];
+  const endSize = lastPage ? lastPage.getSize() : { width: 595, height: 842 };
+  const endPage = sampleDoc.addPage([endSize.width, endSize.height]);
+  drawSampleEndPage(endPage, font, boldFont, args.ebookTitle);
+
+  // Metadata is unicode-safe, so the real title survives here even
+  // when the drawn end-page text had to be sanitized for the font.
+  const safeTitle = stripControlChars(args.ebookTitle);
+  sampleDoc.setTitle(`${safeTitle} (Free Sample)`);
+  sampleDoc.setAuthor('Huma Qureshi Ebooks');
+  sampleDoc.setSubject(
+    `Free sample of ${safeTitle}. Read the complete novel at store.humaqureshinovels.com.`,
+  );
+  sampleDoc.setKeywords(['free-sample', 'huma-qureshi-ebooks']);
+  sampleDoc.setProducer('Huma Qureshi Ebooks');
+  sampleDoc.setCreator('Huma Qureshi Ebooks');
+
+  return sampleDoc.save();
 }

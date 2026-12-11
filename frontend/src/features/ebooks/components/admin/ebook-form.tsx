@@ -411,6 +411,62 @@ export function EbookForm({ mode, ebook }: EbookFormProps) {
         </CardContent>
       </Card>
 
+      <Card>
+        <CardHeader>
+          <CardTitle>Free sample</CardTitle>
+          <CardDescription>
+            Readers can open the opening pages of the PDF for free before
+            buying. The sample is generated automatically from the
+            original PDF and watermarked; replacing the PDF or changing
+            the page count regenerates it.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-5 sm:grid-cols-2">
+          <div className="flex items-end gap-2 pb-1">
+            <input
+              id="sample_enabled"
+              name="sample_enabled"
+              type="checkbox"
+              defaultChecked={ebook?.sample_enabled ?? true}
+              className="size-4 accent-emerald-700"
+            />
+            <Label htmlFor="sample_enabled">Offer a free sample</Label>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="sample_page_count">Sample pages</Label>
+            <Input
+              id="sample_page_count"
+              name="sample_page_count"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={50}
+              step={1}
+              defaultValue={ebook?.sample_page_count ?? 8}
+              aria-invalid={Boolean(state.fieldErrors.sample_page_count)}
+              aria-describedby={
+                state.fieldErrors.sample_page_count
+                  ? "sample-pages-error"
+                  : "sample-pages-hint"
+              }
+            />
+            {state.fieldErrors.sample_page_count ? (
+              <p id="sample-pages-error" className="text-xs text-destructive">
+                {state.fieldErrors.sample_page_count}
+              </p>
+            ) : (
+              <p
+                id="sample-pages-hint"
+                className="text-xs text-muted-foreground"
+              >
+                First pages shown in the sample, from 1 to 50. Default 8.
+              </p>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
       {state.fieldErrors.pdf_path && (
         <p className="text-xs text-destructive">{state.fieldErrors.pdf_path}</p>
       )}

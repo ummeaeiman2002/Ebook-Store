@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
+  BookOpen,
   ChevronRight,
   FileText,
   LockKeyhole,
@@ -213,7 +214,31 @@ export default async function EbookDetailPage({
                 {price.isPreorder ? "Pre-Order Now" : "Continue to checkout"}
               </Button>
 
+              {ebook.sample_available ? (
+                <Button
+                  size="lg"
+                  variant="outline"
+                  className="w-full"
+                  render={
+                    <a
+                      href={`/api/ebooks/${ebook.id}/sample`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    />
+                  }
+                >
+                  <BookOpen aria-hidden="true" />
+                  Read Free Sample (first {ebook.sample_page_count} pages)
+                </Button>
+              ) : null}
+
               <ul className="space-y-2 text-xs text-muted-foreground">
+                {ebook.sample_available ? (
+                  <li className="flex items-start gap-2">
+                    <BookOpen className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                    Read the opening pages free before you buy.
+                  </li>
+                ) : null}
                 <li className="flex items-start gap-2">
                   <FileText className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
                   Your mobile number and email address are printed on every

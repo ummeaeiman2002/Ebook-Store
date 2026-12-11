@@ -3,9 +3,12 @@ import { z } from "zod";
 import {
   COVER_MIME_TYPES,
   COVER_PATH_REGEX,
+  DEFAULT_SAMPLE_PAGE_COUNT,
   EBOOK_STATUSES,
   MAX_COVER_BYTES,
   MAX_PDF_BYTES,
+  MAX_SAMPLE_PAGE_COUNT,
+  MIN_SAMPLE_PAGE_COUNT,
   PDF_MIME_TYPE,
   PDF_PATH_REGEX,
   SLUG_REGEX,
@@ -120,6 +123,45 @@ export const ebookInputSchema = z.object({
             .max(100_000, "Use $1,000 or less."),
         )
         .nullable(),
+    ),
+  sample_enabled: z
+    .union([z.boolean(), z.enum(["on", "off", "true", "false"])])
+    .optional()
+    .transform((value) =>
+      value === undefined
+        ? true
+        : typeof value === "boolean"
+          ? value
+          : value === "on" || value === "true",
+    ),
+  sample_page_count: z
+    .union([z.number(), z.string()])
+    .optional()
+    .transform((value) => {
+      if (value === undefined) {
+        return String(DEFAULT_SAMPLE_PAGE_COUNT);
+      }
+      const trimmed = String(value).trim();
+      return trimmed === "" ? String(DEFAULT_SAMPLE_PAGE_COUNT) : trimmed;
+    })
+    .pipe(
+      z
+        .string()
+        .regex(/^\d+$/, "Use a whole number of pages.")
+        .transform((value) => Number(value))
+        .pipe(
+          z
+            .number()
+            .int()
+            .min(
+              MIN_SAMPLE_PAGE_COUNT,
+              `Sample must include at least ${MIN_SAMPLE_PAGE_COUNT} page.`,
+            )
+            .max(
+              MAX_SAMPLE_PAGE_COUNT,
+              `Sample can include at most ${MAX_SAMPLE_PAGE_COUNT} pages.`,
+            ),
+        ),
     ),
 }).superRefine((value, ctx) => {
   if (
@@ -244,7 +286,9 @@ export type EbookField =
   | "pdf_path"
   | "release_at"
   | "preorder_price_pkr"
-  | "preorder_price_usd";
+  | "preorder_price_usd"
+  | "sample_enabled"
+  | "sample_page_count";
 
 export type EbookFieldErrors = Partial<Record<EbookField, string>>;
 
@@ -260,6 +304,8 @@ const EBOOK_FIELDS = new Set<EbookField>([
   "release_at",
   "preorder_price_pkr",
   "preorder_price_usd",
+  "sample_enabled",
+  "sample_page_count",
 ]);
 
 export function extractEbookFieldErrors(error: z.ZodError): EbookFieldErrors {

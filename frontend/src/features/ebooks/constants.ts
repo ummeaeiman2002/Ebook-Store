@@ -20,4 +20,8 @@ export const PDF_PATH_REGEX =
 
 export const EBOOK_STATUSES = ["draft", "published", "archived"] as const;
 
+export const DEFAULT_SAMPLE_PAGE_COUNT = 8;
+export const MIN_SAMPLE_PAGE_COUNT = 1;
+export const MAX_SAMPLE_PAGE_COUNT = 50;
+
 export const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

@@ -93,6 +93,47 @@ describe('ebook input validation', () => {
     ).toBe(false);
   });
 
+  it('defaults the free sample on with 8 pages', () => {
+    const parsed = ebookInputSchema.parse(validEbook);
+
+    expect(parsed.sample_enabled).toBe(true);
+    expect(parsed.sample_page_count).toBe(8);
+  });
+
+  it('parses sample settings from form values', () => {
+    const parsed = ebookInputSchema.parse({
+      ...validEbook,
+      sample_enabled: false,
+      sample_page_count: '12',
+    });
+
+    expect(parsed.sample_enabled).toBe(false);
+    expect(parsed.sample_page_count).toBe(12);
+
+    const fromCheckbox = ebookInputSchema.parse({
+      ...validEbook,
+      sample_enabled: 'on',
+      sample_page_count: 1,
+    });
+    expect(fromCheckbox.sample_enabled).toBe(true);
+    expect(fromCheckbox.sample_page_count).toBe(1);
+
+    const atMax = ebookInputSchema.parse({
+      ...validEbook,
+      sample_page_count: '50',
+    });
+    expect(atMax.sample_page_count).toBe(50);
+  });
+
+  it('rejects sample page counts outside 1-50 or non-numeric', () => {
+    for (const sample_page_count of ['0', '51', '-1', '2.5', 'abc']) {
+      expect(
+        ebookInputSchema.safeParse({ ...validEbook, sample_page_count })
+          .success,
+      ).toBe(false);
+    }
+  });
+
   it('rejects unsafe file paths', () => {
     expect(
       ebookInputSchema.safeParse({

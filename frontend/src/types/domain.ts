@@ -65,6 +65,14 @@ export type Ebook = {
   preorder_price_pkr: number | null;
   /** USD price (cents) charged while release_at is in the future. */
   preorder_price_usd_cents: number | null;
+  /** Whether the free sample is offered for this ebook. */
+  sample_enabled: boolean;
+  /** Opening pages included in the free sample (1-50). */
+  sample_page_count: number;
+  /** Private storage path of the cached sample PDF, once generated. */
+  sample_path: string | null;
+  /** Cache key of the source the cached sample was built from. */
+  sample_source_key: string | null;
   status: EbookStatus;
   created_at: string;
   updated_at: string;
@@ -86,9 +94,14 @@ export type PublishedEbook = Pick<
   | "release_at"
   | "preorder_price_pkr"
   | "preorder_price_usd_cents"
+  | "sample_enabled"
+  | "sample_page_count"
   | "created_at"
   | "updated_at"
->;
+> & {
+  /** True when a free sample can be served (enabled + PDF uploaded). */
+  sample_available: boolean;
+};
 
 export type Buyer = {
   id: string;
