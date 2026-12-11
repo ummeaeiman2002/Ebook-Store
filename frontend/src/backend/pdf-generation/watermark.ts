@@ -13,14 +13,21 @@ function clamp(value: number, min: number, max: number): number {
 // Tilted watermark across the page, in the classic diagonal style.
 // pdf-lib rotates counterclockwise, so +30 degrees slopes the text upward
 // to the right (the same visual tilt as CSS rotate(-30deg)).
-// The identity block is drawn in two diagonal bands (upper-center and
-// lower-center) at near-full page width, so cropping or patching out the
+// A single identity block sits at the center of the page: the email line
+// (the largest line) is centered, with the mobile number below it after a
+// clear gap, at near-full page width so cropping or patching out the
 // watermark would visibly damage the page; low opacity keeps the novel
 // text clearly readable underneath.
 const WATERMARK_ANGLE_DEGREES = 30;
 const WATERMARK_OPACITY = 0.14;
 const WATERMARK_WIDTH_RATIO = 0.95;
-const WATERMARK_BAND_OFFSET_RATIO = 0.19;
+// The mobile line is set smaller than the email line so the email stays
+// the dominant identity mark.
+const WATERMARK_SECONDARY_SIZE_RATIO = 0.62;
+// Clear space between the email line and the mobile line, as a multiple
+// of the email font size: wide enough that the two lines read as clearly
+// separated, close enough to still read as one block.
+const WATERMARK_LINE_GAP_RATIO = 1.6;
 
 export async function applyWatermark(
   inputPdfBytes: Uint8Array,
@@ -43,42 +50,65 @@ export async function applyWatermark(
     const centerX = size.width / 2;
     const centerY = size.height / 2;
 
-    // Large diagonal watermark bands covering the page: size the text so
-    // the longest identity line spans nearly the full page width, keeping
-    // the novel text readable underneath at low opacity.
-    const longestLine = watermarkLines.reduce(
-      (longest, line) => (line.length > longest.length ? line : longest),
-      '',
-    );
+    // Single large diagonal watermark block at the page center: size the
+    // email line (first line) so it spans nearly the full page width,
+    // keeping the novel text readable underneath at low opacity.
     const targetWidth = size.width * WATERMARK_WIDTH_RATIO;
-    const unitWidth = font.widthOfTextAtSize(longestLine || ' ', 100);
-    const fontSize = clamp((targetWidth / unitWidth) * 100, 24, 96);
-    const textHeight = font.heightAtSize(fontSize);
-    const lineGap = textHeight * 1.55;
-    const blockHeight = lineGap * (watermarkLines.length - 1);
-    const bandOffset = size.height * WATERMARK_BAND_OFFSET_RATIO;
-    const bandCentersY = [centerY + bandOffset, centerY - bandOffset];
+    const emailLine = watermarkLines[0] ?? ' ';
+    const emailUnitWidth = font.widthOfTextAtSize(emailLine || ' ', 100);
+    const emailFontSize = clamp((targetWidth / emailUnitWidth) * 100, 24, 96);
+    const emailTextHeight = font.heightAtSize(emailFontSize);
 
-    for (const bandCenterY of bandCentersY) {
-      watermarkLines.forEach((line, index) => {
-        const textWidth = font.widthOfTextAtSize(line, fontSize);
-        // Desired visual center of this line, then back out the rotated
-        // half-extents so the tilted block sits exactly on the band center.
-        const lineCenterY = bandCenterY + blockHeight / 2 - index * lineGap;
-        const halfW = textWidth / 2;
-        const halfH = textHeight / 2;
+    // Line centers are offset along the direction perpendicular to the
+    // tilted text, so the gap between lines stays even across the block.
+    // The email line sits exactly on the page center; each following line
+    // sits below the previous one with a clear gap between them.
+    const perpX = -sin;
+    const perpY = cos;
+    let prevCenterX = centerX;
+    let prevCenterY = centerY;
+    let prevTextHeight = emailTextHeight;
 
-        page.drawText(line, {
-          x: centerX - (halfW * cos - halfH * sin),
-          y: lineCenterY - (halfW * sin + halfH * cos),
-          size: fontSize,
-          font,
-          color: rgb(0.4, 0.4, 0.4),
-          opacity: WATERMARK_OPACITY,
-          rotate: degrees(WATERMARK_ANGLE_DEGREES),
-        });
+    watermarkLines.forEach((line, index) => {
+      let fontSize = emailFontSize;
+      if (index > 0) {
+        fontSize = emailFontSize * WATERMARK_SECONDARY_SIZE_RATIO;
+        // Never let a secondary line overflow the target width.
+        const unitWidth = font.widthOfTextAtSize(line || ' ', 100);
+        fontSize = Math.min(fontSize, (targetWidth / unitWidth) * 100);
+      }
+      const textWidth = font.widthOfTextAtSize(line, fontSize);
+      const textHeight = font.heightAtSize(fontSize);
+
+      let lineCenterX = centerX;
+      let lineCenterY = centerY;
+      if (index > 0) {
+        const centerDistance =
+          (prevTextHeight + textHeight) / 2 +
+          WATERMARK_LINE_GAP_RATIO * emailFontSize;
+        lineCenterX = prevCenterX - perpX * centerDistance;
+        lineCenterY = prevCenterY - perpY * centerDistance;
+      }
+
+      // Back out the rotated half-extents so the tilted line sits exactly
+      // on its desired visual center.
+      const halfW = textWidth / 2;
+      const halfH = textHeight / 2;
+
+      page.drawText(line, {
+        x: lineCenterX - (halfW * cos - halfH * sin),
+        y: lineCenterY - (halfW * sin + halfH * cos),
+        size: fontSize,
+        font,
+        color: rgb(0.4, 0.4, 0.4),
+        opacity: WATERMARK_OPACITY,
+        rotate: degrees(WATERMARK_ANGLE_DEGREES),
       });
-    }
+
+      prevCenterX = lineCenterX;
+      prevCenterY = lineCenterY;
+      prevTextHeight = textHeight;
+    });
 
     // Footer warning, shrunk to fit the page width when needed.
     let footerFontSize = clamp(Math.min(size.width, size.height) * 0.01, 8, 11);

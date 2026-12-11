@@ -85,8 +85,8 @@ describe('PDF watermarking', () => {
 
       for (const line of watermarkLines) {
         expect(content).toContain(line);
-        // Two diagonal bands per page: each identity line is drawn twice.
-        expect(content.split(line).length - 1).toBeGreaterThanOrEqual(2);
+        // Single centered block per page: each identity line is drawn once.
+        expect(content.split(line).length - 1).toBe(1);
       }
       // The buyer name is collected for the order but never stamped.
       expect(content).not.toContain('Test Buyer');
