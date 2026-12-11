@@ -1,6 +1,8 @@
 import { CurrencySwitcher } from "@/components/layout/currency-switcher";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
+import { WhatsAppSupportButton } from "@/components/layout/whatsapp-support-button";
+import { getWhatsAppSupportNumber } from "@/backend/config/env";
 import {
   allowedCurrenciesForCountry,
   resolveStoreCurrency,
@@ -25,6 +27,7 @@ export default async function StoreLayout({
       />
       <div className="flex-1">{children}</div>
       <SiteFooter />
+      <WhatsAppSupportButton number={getWhatsAppSupportNumber()} />
     </div>
   );
 }

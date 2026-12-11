@@ -10,7 +10,9 @@ import {
   LayoutDashboard,
   Library,
   LogOut,
+  Percent,
   ReceiptText,
+  Star,
   Users,
 } from "lucide-react";
 
@@ -25,6 +27,8 @@ const adminNavigation = [
   { href: "/admin/orders", label: "Orders", icon: ReceiptText },
   { href: "/admin/buyers", label: "Buyers", icon: Users },
   { href: "/admin/downloads", label: "Downloads", icon: Download },
+  { href: "/admin/discounts", label: "Discounts", icon: Percent },
+  { href: "/admin/reviews", label: "Reviews", icon: Star },
   { href: "/admin/check-pdf", label: "Check PDF", icon: FileSearch },
 ];
 

@@ -5,6 +5,7 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 
+import { recordDiscountUse } from '@/backend/discounts/service';
 import { logError, logWarn } from '@/backend/lib/logger';
 import type { OrderStatus } from '@/types/domain';
 
@@ -556,6 +557,10 @@ export async function processPolarWebhook(
   if (!updated) {
     return { status: 'ok', action: 'duplicate' };
   }
+
+  // Count the discount use only on the paid transition (this branch
+  // runs once thanks to the conditional update above).
+  await recordDiscountUse(supabase, order.id);
 
   const { error: auditError } = await supabase
     .from('admin_audit_logs')

@@ -15,6 +15,8 @@ import {
 import { CatalogPagination } from "@/features/ebooks/components/catalog-pagination";
 import { EbookCard } from "@/features/ebooks/components/ebook-card";
 import { getPublishedEbooks } from "@/backend/ebooks/queries";
+import { getRatingSummaries } from "@/backend/reviews/service";
+import { createSupabaseServerClient } from "@/backend/supabase/server";
 import { resolveStoreCurrency } from "@/backend/currency/resolver";
 import { buildLocalPriceDisplay } from "@/backend/currency/display";
 
@@ -34,6 +36,16 @@ export default async function EbooksPage({ searchParams }: EbooksPageProps) {
     getPublishedEbooks(params.page),
   ]);
 
+  const ratingClient =
+    result.status === "ok" ? await createSupabaseServerClient() : null;
+  const ratings =
+    ratingClient && result.status === "ok"
+      ? await getRatingSummaries(
+          ratingClient,
+          result.ebooks.map((ebook) => ebook.id),
+        )
+      : new Map();
+
   const catalogCards =
     result.status === "ok"
       ? await Promise.all(
@@ -43,6 +55,7 @@ export default async function EbooksPage({ searchParams }: EbooksPageProps) {
               currency === "USD" && ebook.price_usd_cents !== null
                 ? await buildLocalPriceDisplay(ebook.price_usd_cents, country)
                 : null,
+            rating: ratings.get(ebook.id) ?? null,
           })),
         )
       : [];
@@ -119,13 +132,14 @@ export default async function EbooksPage({ searchParams }: EbooksPageProps) {
       {result.status === "ok" && result.total > 0 && (
         <>
           <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {catalogCards.map(({ ebook, localPrice }, index) => (
+            {catalogCards.map(({ ebook, localPrice, rating }, index) => (
               <EbookCard
                 key={ebook.id}
                 ebook={ebook}
                 currency={currency}
                 localPrice={localPrice}
                 priority={index < 3}
+                rating={rating}
               />
             ))}
           </div>

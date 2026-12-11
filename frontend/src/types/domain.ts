@@ -99,16 +99,53 @@ export type Buyer = {
   updated_at: string;
 };
 
+export type DiscountCode = {
+  id: string;
+  code: string;
+  percent_off: number;
+  /** Null means the code applies to every ebook. */
+  ebook_id: string | null;
+  expires_at: string | null;
+  max_uses: number | null;
+  uses_count: number;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ReviewStatus = "pending" | "approved" | "hidden";
+
+export type Review = {
+  id: string;
+  order_id: string;
+  ebook_id: string;
+  buyer_id: string;
+  rating: number;
+  body: string;
+  display_name: string;
+  status: ReviewStatus;
+  created_at: string;
+  updated_at: string;
+};
+
 export type Order = {
   id: string;
   order_number: string;
   ebook_id: string;
   buyer_id: string;
-  /** Whole rupees when currency is PKR, null otherwise. */
+  /** Whole rupees when currency is PKR, null otherwise. Final charged amount. */
   amount_pkr: number | null;
-  /** USD cents when currency is USD, null otherwise. */
+  /** USD cents when currency is USD, null otherwise. Final charged amount. */
   amount_usd_cents: number | null;
   currency: StoreCurrency;
+  /** Discount snapshot applied at checkout, if any. */
+  discount_code_id?: string | null;
+  discount_code?: string | null;
+  discount_percent?: number | null;
+  amount_before_discount_pkr?: number | null;
+  amount_before_discount_usd_cents?: number | null;
+  discount_amount_pkr?: number | null;
+  discount_amount_usd_cents?: number | null;
   /** True when the order was placed during the ebook's pre-order window. */
   is_preorder?: boolean;
   /** Ebook release date known when the order was placed. */

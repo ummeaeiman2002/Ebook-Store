@@ -23,6 +23,7 @@ import {
   detectRequestCountry,
 } from '@/backend/currency/resolver';
 import { formatOrderAmount, orderChargeAmount } from '@/features/orders/format';
+import { formatStorePrice } from '@/features/ebooks/format';
 import { ReleaseCountdown } from '@/features/ebooks/components/release-countdown';
 import { formatReleaseDate, isEbookPreorder } from '@/features/ebooks/price';
 import { OrderDeliveryPanel } from '@/features/orders/components/order-delivery-panel';
@@ -305,6 +306,40 @@ export default async function OrderPage({ params }: OrderPageProps) {
               </div>
               <p className="font-semibold">{formatOrderAmount(order)}</p>
             </div>
+            {order.discount_code && (
+              <dl className="space-y-1 text-sm text-muted-foreground">
+                <div className="flex justify-between">
+                  <dt>Price before discount</dt>
+                  <dd>
+                    {formatStorePrice(
+                      order.currency,
+                      (order.currency === 'USD'
+                        ? order.amount_before_discount_usd_cents
+                        : order.amount_before_discount_pkr) ?? 0,
+                    )}
+                  </dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt>
+                    Discount {order.discount_code}
+                    {order.discount_percent ? ` (${order.discount_percent}% off)` : ''}
+                  </dt>
+                  <dd>
+                    -{' '}
+                    {formatStorePrice(
+                      order.currency,
+                      (order.currency === 'USD'
+                        ? order.discount_amount_usd_cents
+                        : order.discount_amount_pkr) ?? 0,
+                    )}
+                  </dd>
+                </div>
+                <div className="flex justify-between font-medium text-foreground">
+                  <dt>Total paid</dt>
+                  <dd>{formatOrderAmount(order)}</dd>
+                </div>
+              </dl>
+            )}
             <div className="space-y-1 text-sm">
               <p className="font-medium">Buyer</p>
               <p className="text-muted-foreground">{buyer.name}</p>

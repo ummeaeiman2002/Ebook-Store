@@ -38,6 +38,13 @@ export type PublicOrder = {
   is_preorder: boolean;
   /** Release date known when the order was placed. */
   release_at_snapshot: string | null;
+  /** Discount snapshot applied at checkout, if any. */
+  discount_code: string | null;
+  discount_percent: number | null;
+  amount_before_discount_pkr: number | null;
+  amount_before_discount_usd_cents: number | null;
+  discount_amount_pkr: number | null;
+  discount_amount_usd_cents: number | null;
 };
 
 export type PublicOrderEbook = {
@@ -108,6 +115,12 @@ type PublicOrderRow = {
   order_is_preorder: boolean | null;
   order_release_at_snapshot: string | null;
   ebook_release_at: string | null;
+  order_discount_code: string | null;
+  order_discount_percent: number | null;
+  order_amount_before_discount_pkr: number | null;
+  order_amount_before_discount_usd_cents: number | null;
+  order_discount_amount_pkr: number | null;
+  order_discount_amount_usd_cents: number | null;
 };
 
 function parseManualPaymentStatus(
@@ -173,6 +186,13 @@ export const getOrderByNumber = cache(
         created_at: row.order_created_at,
         is_preorder: row.order_is_preorder ?? false,
         release_at_snapshot: row.order_release_at_snapshot,
+        discount_code: row.order_discount_code,
+        discount_percent: row.order_discount_percent,
+        amount_before_discount_pkr: row.order_amount_before_discount_pkr,
+        amount_before_discount_usd_cents:
+          row.order_amount_before_discount_usd_cents,
+        discount_amount_pkr: row.order_discount_amount_pkr,
+        discount_amount_usd_cents: row.order_discount_amount_usd_cents,
       },
       ebook: {
         id: row.ebook_id,

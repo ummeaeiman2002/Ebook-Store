@@ -23,6 +23,14 @@ import { ReleaseCountdown } from "@/features/ebooks/components/release-countdown
 import { formatStorePrice } from "@/features/ebooks/format";
 import { formatReleaseDate, resolveEbookPrice } from "@/features/ebooks/price";
 import { getPublishedEbookBySlug } from "@/backend/ebooks/queries";
+import {
+  getRatingSummaries,
+  listApprovedReviews,
+} from "@/backend/reviews/service";
+import { createSupabaseServerClient } from "@/backend/supabase/server";
+import { RatingStars } from "@/features/reviews/components/rating-stars";
+import { ReviewForm } from "@/features/reviews/components/review-form";
+import { formatDate } from "@/features/ebooks/format";
 import { resolveStoreCurrency } from "@/backend/currency/resolver";
 import { buildLocalPriceDisplay } from "@/backend/currency/display";
 import { slugSchema } from "@/backend/ebooks/validation";
@@ -81,6 +89,15 @@ export default async function EbookDetailPage({
       : null;
   const pkrOnly = price.currency === "PKR" && currency === "USD";
 
+  const reviewClient = await createSupabaseServerClient();
+  const [reviews, ratingSummaries] = reviewClient
+    ? await Promise.all([
+        listApprovedReviews(reviewClient, ebook.id),
+        getRatingSummaries(reviewClient, [ebook.id]),
+      ])
+    : [[], new Map()];
+  const rating = ratingSummaries.get(ebook.id) ?? null;
+
   return (
     <main id="main-content" className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
       <nav
@@ -128,6 +145,9 @@ export default async function EbookDetailPage({
               <h1 className="text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
                 {ebook.title}
               </h1>
+              {rating && rating.count > 0 ? (
+                <RatingStars rating={rating.average} count={rating.count} />
+              ) : null}
               <div className="space-y-1">
                 {price.isPreorder && price.regularAmount > price.amount ? (
                   <p className="text-base text-muted-foreground line-through">
@@ -208,6 +228,63 @@ export default async function EbookDetailPage({
           </Card>
         </div>
       </div>
+
+      <section aria-labelledby="reviews-heading" className="mt-14 space-y-6">
+        <div className="space-y-2">
+          <h2
+            id="reviews-heading"
+            className="text-2xl font-semibold tracking-tight"
+          >
+            Reader reviews
+          </h2>
+          {rating && rating.count > 0 ? (
+            <RatingStars rating={rating.average} count={rating.count} />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No reviews yet. Buyers can review this ebook after purchase.
+            </p>
+          )}
+        </div>
+
+        {reviews.length > 0 ? (
+          <ul className="space-y-4">
+            {reviews.map((review) => (
+              <li key={review.id}>
+                <Card>
+                  <CardContent className="space-y-2 pt-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <RatingStars rating={review.rating} />
+                      <span className="font-medium">{review.display_name}</span>
+                      <Badge variant="secondary">Verified buyer</Badge>
+                      <span className="text-xs text-muted-foreground">
+                        {formatDate(review.created_at)}
+                      </span>
+                    </div>
+                    {review.body ? (
+                      <p className="text-sm leading-6 text-muted-foreground">
+                        {review.body}
+                      </p>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Write a review</CardTitle>
+            <CardDescription>
+              Bought this ebook? Enter your order number and checkout email
+              to leave a review.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ReviewForm ebookId={ebook.id} ebookSlug={ebook.slug} />
+          </CardContent>
+        </Card>
+      </section>
     </main>
   );
 }

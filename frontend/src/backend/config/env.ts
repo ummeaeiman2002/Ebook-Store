@@ -229,6 +229,38 @@ export function getManualPaymentConfig(
     : getLocalManualPaymentConfig();
 }
 
+/**
+ * WhatsApp support number for the storefront floating button.
+ * WHATSAPP_SUPPORT_NUMBER wins; MANUAL_PAYMENT_WHATSAPP is the
+ * fallback so the owner only sets one number. Returns digits only
+ * in international format (wa.me style), or null when unset.
+ */
+export function normalizeWhatsAppNumber(raw: string | null | undefined): string | null {
+  if (!raw) {
+    return null;
+  }
+
+  let digits = raw.replace(/\D/g, '');
+
+  if (!digits) {
+    return null;
+  }
+
+  // Pakistani local format 03xx -> 923xx for wa.me links.
+  if (digits.startsWith('0')) {
+    digits = `92${digits.slice(1)}`;
+  }
+
+  return digits.length >= 10 && digits.length <= 15 ? digits : null;
+}
+
+export function getWhatsAppSupportNumber(): string | null {
+  return (
+    normalizeWhatsAppNumber(optionalEnv(process.env.WHATSAPP_SUPPORT_NUMBER)) ??
+    normalizeWhatsAppNumber(optionalEnv(process.env.MANUAL_PAYMENT_WHATSAPP))
+  );
+}
+
 export type MaintenanceConfig = {
   cronSecret: string;
   downloadLinkRetentionDays: number;

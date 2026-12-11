@@ -8,6 +8,12 @@ import {
   isPakistanMarket,
   resolveStoreCurrency,
 } from '@/backend/currency/resolver';
+import {
+  computeDiscountedAmount,
+  discountErrorMessage,
+  validateDiscountCode,
+} from '@/backend/discounts/service';
+import { resolveEbookPrice } from '@/features/ebooks/price';
 import { createOrder } from '@/backend/orders/service';
 import { createOrderSchema } from '@/backend/orders/validation';
 import { rateLimit } from '@/backend/rate-limit/memory';
@@ -76,7 +82,19 @@ export async function createOrderAction(
   // manual JazzCash route are Pakistan-only).
   const { currency, country } = await resolveStoreCurrency();
 
-  const result = await createOrder(supabase, { ...parsed.data, currency });
+  const discountCode = formData.get('discountCode');
+  const result = await createOrder(supabase, {
+    ...parsed.data,
+    currency,
+    discountCode: typeof discountCode === 'string' ? discountCode : null,
+  });
+
+  if (result.status === 'discount-invalid') {
+    return {
+      status: 'error',
+      message: discountErrorMessage(result.reason),
+    };
+  }
 
   if (result.status === 'not-found') {
     return { status: 'error', message: 'This ebook is not available.' };
@@ -100,4 +118,87 @@ export async function createOrderAction(
   }
 
   return { status: 'success', orderNumber: result.order.order_number };
+}
+
+export type DiscountPreviewState =
+  | { status: 'idle' }
+  | { status: 'error'; message: string }
+  | {
+      status: 'applied';
+      code: string;
+      percentOff: number;
+      currency: 'PKR' | 'USD';
+      amountBefore: number;
+      discountAmount: number;
+      total: number;
+    };
+
+/**
+ * Checkout discount preview: validates the code server-side and
+ * returns the price breakdown. The order creation re-validates, so
+ * this preview is display-only and can never force a discount.
+ */
+export async function validateDiscountAction(
+  _prevState: DiscountPreviewState,
+  formData: FormData,
+): Promise<DiscountPreviewState> {
+  const ebookId = formData.get('ebookId');
+  const code = formData.get('discountCode');
+
+  if (typeof ebookId !== 'string' || typeof code !== 'string' || !code.trim()) {
+    return { status: 'error', message: 'Enter a discount code first.' };
+  }
+
+  const requestHeaders = await headers();
+  const clientKey = getClientKey(requestHeaders);
+  const limit = rateLimit(`discount:ip:${clientKey}`, 20, 10 * 60 * 1000);
+  if (!limit.ok) {
+    return {
+      status: 'error',
+      message: 'Too many discount attempts. Please try again later.',
+    };
+  }
+
+  const supabase = createSupabaseServiceRoleClient();
+  if (!supabase) {
+    return { status: 'error', message: 'Store is not configured.' };
+  }
+
+  const { data: ebook, error } = await supabase
+    .from('ebooks')
+    .select(
+      'id,price_pkr,price_usd_cents,release_at,preorder_price_pkr,preorder_price_usd_cents,status',
+    )
+    .eq('id', ebookId)
+    .maybeSingle();
+
+  if (error || !ebook || ebook.status !== 'published') {
+    return { status: 'error', message: 'This ebook is not available.' };
+  }
+
+  const validation = await validateDiscountCode(supabase, {
+    code,
+    ebookId: ebook.id,
+  });
+
+  if (validation.status !== 'ok') {
+    return { status: 'error', message: discountErrorMessage(validation.status) };
+  }
+
+  const { currency } = await resolveStoreCurrency();
+  const price = resolveEbookPrice(ebook, currency);
+  const { discount, total } = computeDiscountedAmount(
+    price.amount,
+    validation.discount.percent_off,
+  );
+
+  return {
+    status: 'applied',
+    code: validation.discount.code,
+    percentOff: validation.discount.percent_off,
+    currency: price.currency,
+    amountBefore: price.amount,
+    discountAmount: discount,
+    total,
+  };
 }

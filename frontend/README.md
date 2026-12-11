@@ -62,7 +62,7 @@ private download links are in scope.
   buyer, hidden order/buyer identity in the PDF metadata, and download
   activity logging (time + IP, admin-visible); the admin "Check PDF"
   page traces a suspect PDF back to its order. Apply migrations
-  `0010`, `0011`, `0012`, `0013`, and `0014`. Pre-orders: an ebook with a future release date sells at its preorder price until release; paid pre-orders unlock on the release date. Live
+  `0010`, `0011`, `0012`, `0013`, `0014`, `0015`, and `0016`. Pre-orders: an ebook with a future release date sells at its preorder price until release; paid pre-orders unlock on the release date. Discount codes: percent-off codes (admin-managed, optional expiry/max uses/per-ebook) validated server-side at checkout and counted on paid orders. Reviews: verified buyers (order number + checkout email) can rate and review; reviews appear after admin approval. A floating WhatsApp support button shows when `WHATSAPP_SUPPORT_NUMBER` (or `MANUAL_PAYMENT_WHATSAPP`) is set. Live
   verification needs a Polar sandbox account and a configured Supabase
   project.
 
@@ -127,6 +127,8 @@ be exposed with a `NEXT_PUBLIC_` prefix.
    - `supabase/migrations/0012_security_hardening.sql`
    - `supabase/migrations/0013_download_logging.sql`
    - `supabase/migrations/0014_preorders.sql`
+   - `supabase/migrations/0015_discount_codes.sql`
+   - `supabase/migrations/0016_reviews.sql`
 4. Create an admin user in Supabase Dashboard > Authentication > Users >
    Add user. Enter the admin email and a strong password, and enable
    Auto Confirm so the account can sign in immediately. Then copy the

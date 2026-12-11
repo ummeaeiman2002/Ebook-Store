@@ -3,6 +3,11 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import type { Buyer, Ebook, Order, StoreCurrency } from '@/types/domain';
+import {
+  computeDiscountedAmount,
+  validateDiscountCode,
+  type DiscountValidation,
+} from '@/backend/discounts/service';
 import { logError } from '@/backend/lib/logger';
 import { generateOrderNumber } from './format';
 
@@ -11,6 +16,7 @@ export type CreateOrderResult =
   | { status: 'not-found' }
   | { status: 'unpublished' }
   | { status: 'currency-unavailable' }
+  | { status: 'discount-invalid'; reason: Exclude<DiscountValidation['status'], 'ok'> }
   | { status: 'error' };
 
 export async function createOrder(
@@ -21,6 +27,7 @@ export async function createOrder(
     email: string;
     mobile: string;
     currency: StoreCurrency;
+    discountCode?: string | null;
   },
 ): Promise<CreateOrderResult> {
   const { data: ebook, error: ebookError } = await supabase
@@ -66,6 +73,61 @@ export async function createOrder(
     return { status: 'currency-unavailable' };
   }
 
+  // Optional discount code: validated again here (never trusted from
+  // the browser preview) and applied to the effective price, so it
+  // stacks on preorder pricing. The order amount columns snapshot
+  // the final charged amount; Polar reconciliation and JazzCash
+  // proof amounts therefore use the discounted total.
+  let discountSnapshot: {
+    discount_code_id: string;
+    discount_code: string;
+    discount_percent: number;
+    amount_before_discount_pkr: number | null;
+    amount_before_discount_usd_cents: number | null;
+    discount_amount_pkr: number | null;
+    discount_amount_usd_cents: number | null;
+    finalPkr: number;
+    finalUsdCents: number | null;
+  } | null = null;
+
+  const submittedCode = input.discountCode?.trim();
+
+  if (submittedCode) {
+    const validation = await validateDiscountCode(supabase, {
+      code: submittedCode,
+      ebookId: ebook.id,
+      now,
+    });
+
+    if (validation.status !== 'ok') {
+      return { status: 'discount-invalid', reason: validation.status };
+    }
+
+    const pkr = computeDiscountedAmount(
+      effectivePkr,
+      validation.discount.percent_off,
+    );
+    const usd =
+      effectiveUsdCents !== null
+        ? computeDiscountedAmount(
+            effectiveUsdCents,
+            validation.discount.percent_off,
+          )
+        : null;
+
+    discountSnapshot = {
+      discount_code_id: validation.discount.id,
+      discount_code: validation.discount.code,
+      discount_percent: validation.discount.percent_off,
+      amount_before_discount_pkr: isUsd ? null : effectivePkr,
+      amount_before_discount_usd_cents: isUsd ? effectiveUsdCents : null,
+      discount_amount_pkr: isUsd ? null : pkr.discount,
+      discount_amount_usd_cents: isUsd ? (usd?.discount ?? null) : null,
+      finalPkr: pkr.total,
+      finalUsdCents: usd?.total ?? null,
+    };
+  }
+
   let buyer: Buyer | null = null;
 
   const { data: existingBuyer, error: existingBuyerError } = await supabase
@@ -109,11 +171,25 @@ export async function createOrder(
         order_number: orderNumber,
         ebook_id: ebook.id,
         buyer_id: buyer.id,
-        amount_pkr: isUsd ? null : effectivePkr,
-        amount_usd_cents: isUsd ? effectiveUsdCents : null,
+        amount_pkr: isUsd
+          ? null
+          : (discountSnapshot?.finalPkr ?? effectivePkr),
+        amount_usd_cents: isUsd
+          ? (discountSnapshot?.finalUsdCents ?? effectiveUsdCents)
+          : null,
         currency: input.currency,
         is_preorder: isPreorder,
         release_at_snapshot: isPreorder ? ebook.release_at : null,
+        discount_code_id: discountSnapshot?.discount_code_id ?? null,
+        discount_code: discountSnapshot?.discount_code ?? null,
+        discount_percent: discountSnapshot?.discount_percent ?? null,
+        amount_before_discount_pkr:
+          discountSnapshot?.amount_before_discount_pkr ?? null,
+        amount_before_discount_usd_cents:
+          discountSnapshot?.amount_before_discount_usd_cents ?? null,
+        discount_amount_pkr: discountSnapshot?.discount_amount_pkr ?? null,
+        discount_amount_usd_cents:
+          discountSnapshot?.discount_amount_usd_cents ?? null,
         status: 'pending_payment',
         buyer_name_snapshot: input.name,
         buyer_mobile_snapshot: input.mobile,

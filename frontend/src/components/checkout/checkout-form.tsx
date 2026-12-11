@@ -1,13 +1,19 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useState, useTransition } from 'react';
 import Link from 'next/link';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { createOrderAction, type OrderFormState } from '@/backend/actions/checkout';
+import {
+  createOrderAction,
+  validateDiscountAction,
+  type DiscountPreviewState,
+  type OrderFormState,
+} from '@/backend/actions/checkout';
+import { formatStorePrice } from '@/features/ebooks/format';
 
 const initialState: OrderFormState = { status: 'idle' };
 
@@ -18,6 +24,23 @@ type CheckoutFormProps = {
 
 export function CheckoutForm({ ebookId, isPreorder = false }: CheckoutFormProps) {
   const [state, formAction, pending] = useActionState(createOrderAction, initialState);
+  const [codeInput, setCodeInput] = useState('');
+  const [discount, setDiscount] = useState<DiscountPreviewState>({ status: 'idle' });
+  const [checking, startChecking] = useTransition();
+
+  function applyCode() {
+    const formData = new FormData();
+    formData.set('ebookId', ebookId);
+    formData.set('discountCode', codeInput);
+    startChecking(async () => {
+      setDiscount(await validateDiscountAction({ status: 'idle' }, formData));
+    });
+  }
+
+  function removeCode() {
+    setDiscount({ status: 'idle' });
+    setCodeInput('');
+  }
 
   if (state.status === 'success') {
     return (
@@ -124,6 +147,68 @@ export function CheckoutForm({ ebookId, isPreorder = false }: CheckoutFormProps)
             Include the country or local code, e.g. 03001234567.
           </p>
         )}
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="discountCode">Discount code (optional)</Label>
+        {discount.status === 'applied' ? (
+          <div className="space-y-2 rounded-md border border-border bg-muted/40 p-3 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-medium">
+                {discount.code} applied ({discount.percentOff}% off)
+              </p>
+              <Button type="button" variant="ghost" size="sm" onClick={removeCode}>
+                Remove
+              </Button>
+            </div>
+            <dl className="space-y-1 text-muted-foreground">
+              <div className="flex justify-between">
+                <dt>Price</dt>
+                <dd>{formatStorePrice(discount.currency, discount.amountBefore)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt>Discount</dt>
+                <dd>- {formatStorePrice(discount.currency, discount.discountAmount)}</dd>
+              </div>
+              <div className="flex justify-between font-medium text-foreground">
+                <dt>Total to pay</dt>
+                <dd>{formatStorePrice(discount.currency, discount.total)}</dd>
+              </div>
+            </dl>
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <Input
+              id="discountCode"
+              value={codeInput}
+              onChange={(event) => setCodeInput(event.target.value)}
+              placeholder="e.g. EID20"
+              maxLength={32}
+              autoComplete="off"
+              aria-describedby={
+                discount.status === 'error' ? 'discount-error' : undefined
+              }
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={applyCode}
+              disabled={checking || !codeInput.trim()}
+            >
+              {checking ? 'Checking...' : 'Apply'}
+            </Button>
+          </div>
+        )}
+        {discount.status === 'error' && (
+          <p id="discount-error" className="text-xs text-destructive">
+            {discount.message}
+          </p>
+        )}
+        <input
+          type="hidden"
+          name="discountCode"
+          value={discount.status === 'applied' ? discount.code : ''}
+        />
       </div>
 
       <p className="text-xs text-muted-foreground">

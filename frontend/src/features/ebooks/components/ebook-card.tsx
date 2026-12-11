@@ -15,6 +15,8 @@ import { EbookCover } from "./ebook-cover";
 import { ReleaseCountdown } from "./release-countdown";
 import { formatStorePrice } from "../format";
 import { formatReleaseDate, resolveEbookPrice } from "../price";
+import { RatingStars } from "@/features/reviews/components/rating-stars";
+import type { RatingSummary } from "@/backend/reviews/service";
 
 type LocalPriceDisplay = {
   /** e.g. "£3.94" */
@@ -32,6 +34,8 @@ type EbookCardProps = {
    */
   localPrice?: LocalPriceDisplay | null;
   priority?: boolean;
+  /** Approved-review rating summary, when the ebook has reviews. */
+  rating?: RatingSummary | null;
 };
 
 export function EbookCard({
@@ -39,6 +43,7 @@ export function EbookCard({
   currency,
   localPrice,
   priority = false,
+  rating = null,
 }: EbookCardProps) {
   const price = resolveEbookPrice(ebook, currency);
 
@@ -73,6 +78,9 @@ export function EbookCard({
         <CardDescription className="line-clamp-3">
           {ebook.description || "Details for this ebook are coming soon."}
         </CardDescription>
+        {rating && rating.count > 0 ? (
+          <RatingStars rating={rating.average} count={rating.count} />
+        ) : null}
       </CardHeader>
 
       <CardContent className="mt-auto flex items-center justify-between gap-3">
