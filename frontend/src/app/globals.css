@@ -5,84 +5,86 @@
 :root {
   --radius: 0.625rem;
 
-  /* Huma Qureshi Ebooks brand palette (matches humaqureshinovels.com):
-     cream #F5EFE5, surface #FFFCF7, ink #292824,
-     gold #A48750, gold-dark #746044, line #DED4C5 */
-  --background: #f5efe5;
-  --foreground: #292824;
+  /* Huma Qureshi Ebooks brand palette — Theme 3 Emerald + Gold
+     (owner decision 2026-12-11): background #F0F5F2, surface #FFFFFF,
+     deep emerald ink #0E3B2E, gold accent #C9A227 (dark gold #9A7B1C
+     for small text contrast), borders #D8E2DC, muted text #4A5D55.
+     Primary buttons: emerald bg + white text (WCAG AA). */
+  --background: #f0f5f2;
+  --foreground: #0e3b2e;
 
-  --card: #fffcf7;
-  --card-foreground: #292824;
+  --card: #ffffff;
+  --card-foreground: #0e3b2e;
 
-  --popover: #fffcf7;
-  --popover-foreground: #292824;
+  --popover: #ffffff;
+  --popover-foreground: #0e3b2e;
 
-  --primary: #746044;
-  --primary-foreground: #fffcf7;
+  --primary: #0e3b2e;
+  --primary-foreground: #ffffff;
 
-  --secondary: #efe7d8;
-  --secondary-foreground: #292824;
+  --secondary: #e3ede7;
+  --secondary-foreground: #0e3b2e;
 
-  --muted: #efe7d8;
-  --muted-foreground: #5c5648;
+  --muted: #e3ede7;
+  --muted-foreground: #4a5d55;
 
-  --accent: #efe3ce;
-  --accent-foreground: #4a3f2c;
+  --accent: #f4ecd2;
+  --accent-foreground: #0e3b2e;
 
   --destructive: oklch(0.58 0.21 27);
   --destructive-foreground: oklch(0.99 0.005 27);
 
-  --border: #ded4c5;
-  --input: #ded4c5;
-  --ring: #a48750;
+  --border: #d8e2dc;
+  --input: #d8e2dc;
+  --ring: #9a7b1c;
 
-  --sidebar: #efe7d8;
-  --sidebar-foreground: #292824;
-  --sidebar-primary: #746044;
-  --sidebar-primary-foreground: #fffcf7;
-  --sidebar-accent: #efe3ce;
-  --sidebar-accent-foreground: #4a3f2c;
-  --sidebar-border: #ded4c5;
-  --sidebar-ring: #a48750;
+  --sidebar: #e9f1ec;
+  --sidebar-foreground: #0e3b2e;
+  --sidebar-primary: #0e3b2e;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f4ecd2;
+  --sidebar-accent-foreground: #0e3b2e;
+  --sidebar-border: #d8e2dc;
+  --sidebar-ring: #9a7b1c;
 }
 
 .dark {
-  --background: #1e1c19;
-  --foreground: #f5efe5;
+  --background: #081f18;
+  --foreground: #eef5f1;
 
-  --card: #292824;
-  --card-foreground: #f5efe5;
+  --card: #0e3b2e;
+  --card-foreground: #eef5f1;
 
-  --popover: #292824;
-  --popover-foreground: #f5efe5;
+  --popover: #0e3b2e;
+  --popover-foreground: #eef5f1;
 
-  --primary: #a48750;
-  --primary-foreground: #1e1c19;
+  --primary: #c9a227;
+  --primary-foreground: #0e3b2e;
 
-  --secondary: #2e2b26;
-  --secondary-foreground: #f5efe5;
+  --secondary: #123f31;
+  --secondary-foreground: #eef5f1;
 
-  --muted: #2e2b26;
-  --muted-foreground: #c9bfa9;
+  --muted: #123f31;
+  --muted-foreground: #b9ccc2;
 
-  --accent: #3a332a;
-  --accent-foreground: #f0e6d2;
+  --accent: #16452f;
+  --accent-foreground: #f4ecd2;
 
   --destructive: oklch(0.62 0.2 27);
   --destructive-foreground: oklch(0.98 0.005 27);
 
-  --border: #3a372f;
-  --input: #3a372f;
-  --ring: #a48750;
+  --border: #1d4a3a;
+  --input: #1d4a3a;
+  --ring: #c9a227;
 
-  --sidebar: #23211d;
-  --sidebar-foreground: #f5efe5;
-  --sidebar-primary: #a48750;
-  --sidebar-primary-foreground: #1e1c19;
-  --sidebar-accent: #3a332a;
-  --sidebar-accent-foreground: #f0e6d2;
-  --sidebar-border: #3a372f;
-  --sidebar-ring: #a48750;
+  --sidebar: #0a2c21;
+  --sidebar-foreground: #eef5f1;
+  --sidebar-primary: #c9a227;
+  --sidebar-primary-foreground: #0e3b2e;
+  --sidebar-accent: #16452f;
+  --sidebar-accent-foreground: #f4ecd2;
+  --sidebar-border: #1d4a3a;
+  --sidebar-ring: #c9a227;
 }
 
 @theme inline {

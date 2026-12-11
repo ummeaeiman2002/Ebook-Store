@@ -96,7 +96,11 @@ export default function StoreHomePage() {
               </p>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row">
-              <Button size="lg" render={<Link href="/ebooks" />}>
+              <Button
+                size="lg"
+                className="bg-[#c9a227] font-semibold text-[#0e3b2e] hover:bg-[#b8941f]"
+                render={<Link href="/ebooks" />}
+              >
                 Browse ebooks
                 <ArrowRight aria-hidden="true" />
               </Button>
