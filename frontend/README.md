@@ -1,10 +1,20 @@
-# Ebook Store
+# Huma Qureshi Ebooks (Ebook Store)
 
-Secure, single-author ebook store following `ebookconstitution.md`. Payments
-use manual payment review: buyers transfer to the store owner's bank/JazzCash/
-Easypaisa account, submit a transaction reference, and an admin approves the
-proof before the order becomes paid. The previous Whop integration is disabled
-and left commented for reference. Personalized watermarked PDFs and short-lived
+Secure, single-author ebook store following `ebookconstitution.md`, branded
+"Huma Qureshi Ebooks" with an Emerald + Gold theme (deep emerald `#0E3B2E`,
+gold `#C9A227`, background `#F0F5F2`) and the owner's official HQ logo. The
+store is planned to live at `https://store.humaqureshinovels.com`.
+
+Payments run on two routes. International (USD) orders are paid by card
+through Polar, a Merchant of Record: buyers check out on Polar's hosted
+page and a signature-verified webhook marks the order paid after exact
+amount reconciliation. Pakistan (PKR) orders use manual payment review:
+buyers transfer to the store owner's bank/JazzCash/Easypaisa account,
+submit a transaction reference plus a payment screenshot, and an admin
+approves the proof before the order becomes paid. PKR pricing and the
+manual route are restricted to Pakistan-IP visitors; everyone else pays
+in USD by card. The previous Whop integration is disabled and left
+commented for reference. Personalized watermarked PDFs and short-lived
 private download links are in scope.
 
 ## Status
@@ -139,6 +149,13 @@ Polar products are created server-side on demand from each ebook's USD
 price. Polar prices are immutable, so changing an ebook's USD price
 creates a fresh Polar product on the next checkout.
 
+Keep the Polar organization/product tax behavior set to tax-EXCLUSIVE.
+Reconciliation expects the webhook's paid subtotal to equal the order
+snapshot exactly; with tax-inclusive pricing the subtotal comes back
+lower and valid payments would be rejected. Confirm this in the sandbox
+test before going live. For this store the production webhook URL is
+`https://store.humaqureshinovels.com/api/payments/polar`.
+
 ## Pakistan-only manual payments
 
 PKR pricing and the bank/JazzCash/Easypaisa manual route are available
@@ -164,19 +181,24 @@ The store charges Pakistani buyers in PKR and international buyers in USD.
 - Admin sets `price_pkr` (whole rupees) and an optional `price_usd_cents`
   per ebook. Ebooks without a USD price are PKR-only and cannot be
   purchased while the store currency is USD.
-- The buyer's currency is resolved server-side on every request: an explicit
-  choice stored in the `store_currency` cookie wins, otherwise the country
-  from the `x-vercel-ip-country` / `cf-ipcountry` edge header decides
-  (Pakistan -> PKR, anything else -> USD, no geo data -> PKR). Buyers can
-  switch currency at any time from the header, so geo detection is only a
-  display default and the flow stays VPN-proof.
+- The buyer's currency is resolved server-side on every request from the
+  country in the `x-vercel-ip-country` / `cf-ipcountry` edge header
+  (Pakistan -> PKR, anything else -> USD, no geo data -> PKR for local
+  development). A known non-PK visitor is always charged in USD: the
+  header currency switcher offers USD only, the currency-switch action
+  rejects PKR server-side, order creation forces USD, and manual proof
+  submission is rejected. Pakistan visitors may still choose USD card
+  payment via the switcher. Note the known limit: a visitor on a
+  Pakistan VPN exit IP is treated as Pakistani; the personalized
+  name+mobile watermark is the real leak protection.
 - Orders snapshot the amount in their own currency (`amount_pkr` rupees or
   `amount_usd_cents`), enforced by a database constraint so exactly one
   amount column is set per order. Prices always come from the ebook row;
   the browser never sends amounts or currency.
-- Manual payment instructions and admin approval use the order's stored
-  currency. International orders are priced in USD; collect the displayed USD
-  amount or agree an equivalent with the buyer before approving.
+- Manual payment instructions and admin approval apply to PKR orders.
+  International orders are priced and charged in USD by card through
+  Polar; the exact USD amount is reconciled by the webhook before the
+  order is marked paid.
 - For display only, international buyers in mapped countries see the price
   in their local currency as the primary price (e.g. "£3.98" for the UK or
   "AED 18" for the UAE), converted from live rates (open.er-api.com, cached
@@ -197,8 +219,12 @@ Pakistan (PKR) buyers:
 3. Set `MANUAL_PAYMENT_ENABLED=false` to hide these instructions temporarily
    without deleting the account details.
 
-International (USD) buyers use a separate account set, so they are never shown
-JazzCash/Easypaisa or a local PKR account:
+International (USD) buyers pay by card through Polar (see "Polar card
+payments" above); they are never shown JazzCash/Easypaisa or a local PKR
+account. The separate international manual account set below is currently
+unused by the checkout flow (USD manual proof submission is rejected by
+the Pakistan-IP gate) and is kept only for a possible future manual USD
+route:
 
 1. Set `MANUAL_PAYMENT_INTL_ACCOUNT_NAME` and
    `MANUAL_PAYMENT_INTL_ACCOUNT_NUMBER` (IBAN, Wise email/tag, Payoneer, or
@@ -223,13 +249,17 @@ Pakistan accounts and `USD` orders see the international account. There is no
 cross-currency fallback; if the matching set is not configured, that currency
 shows payment as unavailable instead of the wrong account.
 
-Buyer flow: creating an order stores it as `pending_payment`. The order page
-shows the matching accounts and exact amount in the order currency. After
-transferring, the buyer submits the payment method, transaction
-ID/reference, and an optional note. The submission is stored as
+Buyer flow (PKR manual orders): creating an order stores it as
+`pending_payment`. The order page shows the Pakistan accounts and the
+exact PKR amount. After paying from their own bank/wallet app, the buyer
+submits the payment method, transaction ID/reference, an optional note,
+and a required payment screenshot (JPG/PNG/WebP, max 5 MB, stored in the
+private `payment-proofs` bucket). The submission is stored as
 `pending_review`; the order stays `pending_payment`. Only one proof can be
 pending per order. The server re-checks the submitted method against the
-account set for that order's currency.
+Pakistan account set and rejects manual proofs from non-PK visitors. USD
+orders instead show a "Pay by card" panel that redirects to Polar's
+hosted checkout.
 
 Admin review: open the order in `/admin/orders/[orderId]`. The "Manual payment"
 card lists proof submissions. Check the transaction in your bank/wallet
@@ -289,8 +319,9 @@ npm run load:check  # lightweight HTTP load check (see below)
 
 Unit tests cover download-token generation/hashing, order-number format,
 checkout/order validation, ebook/upload validation, formatting, link status,
-in-memory rate limiting, and health configuration. The disabled Whop suites are
-skipped. An integration test builds a two-page PDF with pdf-lib, applies the
+in-memory rate limiting, health configuration, Polar webhook signature
+verification and amount reconciliation, payment-screenshot validation, and
+Pakistan-IP currency gating. The disabled Whop suites are skipped. An integration test builds a two-page PDF with pdf-lib, applies the
 watermark, and verifies the watermark and warning appear on both pages.
 
 Run `npm test` before considering a phase complete. Tests do not require a live
@@ -326,11 +357,14 @@ the default load check because they require live data and consume storage.
 ## Deployment notes
 
 - Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
-  `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_APP_URL`, and the
-  `MANUAL_PAYMENT_*` account variables in the hosting environment.
-  `NEXT_PUBLIC_APP_URL` must be the public HTTPS origin; it is used for absolute
-  reissue URLs and metadata. Bank/wallet account details are server-only and
-  are rendered into the buyer's order page only.
+  `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_APP_URL`, the
+  `MANUAL_PAYMENT_*` account variables, and the Polar variables
+  (`POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `POLAR_SERVER`) in the
+  hosting environment. `NEXT_PUBLIC_APP_URL` must be the public HTTPS
+  origin (`https://store.humaqureshinovels.com` in production); it is used
+  for absolute reissue URLs and metadata. Bank/wallet account details and
+  Polar secrets are server-only and are never exposed to the browser.
+  Never commit `.env.local` or paste secret values into chat/tickets.
 - Apply migrations deliberately and back up important data before risky
   production changes.
 - Security headers are set in `next.config.ts` (nosniff, frame denial, referrer
@@ -341,8 +375,12 @@ the default load check because they require live data and consume storage.
   payment-proof submission, delivery actions, admin sign-in, catalog and order
   lookups, downloads, and admin reissue/uploads.
 - Do not deploy an unfinished payment or download-security flow as if it were
-  production-ready. Test an end-to-end manual payment (submit proof, admin
-  approve, download) on the real Supabase project before accepting payments.
+  production-ready. Before accepting real payments, test end to end on the
+  real Supabase project: (1) Polar sandbox card purchase -> webhook ->
+  order paid -> watermark acknowledgement -> PDF download, with Polar tax
+  behavior confirmed tax-exclusive; (2) JazzCash manual order -> screenshot
+  upload -> admin approve -> download; (3) a non-PK IP (for example a VPN)
+  sees USD card checkout only, with no PKR price or JazzCash option.
 
 ## Structure
 
