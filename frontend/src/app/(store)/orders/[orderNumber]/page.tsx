@@ -61,7 +61,7 @@ function getStatusInfo(status: string) {
     return {
       icon: CheckCircle2,
       label: 'Paid',
-      description: 'Payment confirmed. Prepare your personalized copy below.',
+      description: 'Payment confirmed. Unlock your ebook below.',
     };
   }
 
@@ -224,9 +224,9 @@ export default async function OrderPage({ params }: OrderPageProps) {
         {order.status === 'paid' && (
           <Card>
             <CardHeader>
-              <CardTitle>Your download</CardTitle>
+              <CardTitle>Your ebook</CardTitle>
               <CardDescription>
-                Securely get your personalized copy.
+                Unlock your personalized copy below.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -239,13 +239,13 @@ export default async function OrderPage({ params }: OrderPageProps) {
                   <AlertCircle aria-hidden="true" />
                   <AlertTitle>
                     {delivery.hasActiveDownloadLink
-                      ? 'A download link was already issued'
+                      ? 'Your ebook is unlocked'
                       : 'Your download link has expired'}
                   </AlertTitle>
                   <AlertDescription>
                     {delivery.hasActiveDownloadLink
-                      ? 'Download links expire 10 minutes after they are issued. If your link no longer works, contact the store owner to request a new one.'
-                      : 'For security, expired links cannot be renewed from this page. Contact the store owner to request a new link.'}
+                      ? 'Your download link was already issued. This link works once and expires in 10 minutes. If it no longer works, contact the store owner to request a new one.'
+                      : 'This link has expired. For security, expired links cannot be renewed from this page. Contact the store owner to request a new link.'}
                   </AlertDescription>
                 </Alert>
               ) : (
@@ -253,6 +253,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
                   orderNumber={order.order_number}
                   buyerName={buyer.name}
                   buyerMobile={maskMobile(buyer.mobile)}
+                  buyerEmail={maskEmail(buyer.email)}
                   alreadyAcknowledged={Boolean(delivery.acknowledgedAt)}
                 />
               )}
@@ -295,13 +296,13 @@ export default async function OrderPage({ params }: OrderPageProps) {
               <>
                 <p>1. Pay by card on the secure checkout page.</p>
                 <p>2. Your order is marked paid automatically as soon as the payment is confirmed.</p>
-                <p>3. Acknowledge the watermark notice, and your personalized PDF with a secure, 10-minute download link is prepared.</p>
+                <p>3. Unlock your ebook: confirm your name, mobile and email for the watermark, and your personalized PDF is prepared with a one-time download link that expires in 10 minutes.</p>
               </>
             ) : (
               <>
                 <p>1. Transfer the exact amount using any listed bank or wallet account, then upload your payment screenshot on this page.</p>
                 <p>2. The store owner verifies the payment. Only then is the order marked paid and your personalized PDF prepared.</p>
-                <p>3. After verification, your name and mobile number are printed on every page and a secure, 10-minute download link is issued.</p>
+                <p>3. After approval, unlock your ebook: your name, mobile number and email address are printed on every page, and a one-time download link that expires in 10 minutes is issued.</p>
               </>
             )}
           </CardContent>

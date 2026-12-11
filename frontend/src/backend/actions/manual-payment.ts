@@ -180,7 +180,7 @@ export async function submitManualPaymentAction(
       return {
         status: 'success',
         message:
-          'Payment proof submitted. The store owner will verify your payment and unlock your download.',
+          'We will unlock your ebook after checking your payment screenshot.',
       };
     case 'duplicate-proof':
       return {

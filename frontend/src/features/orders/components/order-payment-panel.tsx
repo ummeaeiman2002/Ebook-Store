@@ -71,7 +71,7 @@ export function OrderPaymentPanel({
         </div>
         <Alert>
           <CheckCircle2 aria-hidden="true" />
-          <AlertTitle>Payment proof submitted</AlertTitle>
+          <AlertTitle>Payment Under Review</AlertTitle>
           <AlertDescription>{state.message}</AlertDescription>
         </Alert>
         <p className="text-xs text-muted-foreground">
@@ -91,11 +91,12 @@ export function OrderPaymentPanel({
         </div>
         <Alert>
           <Clock aria-hidden="true" />
-          <AlertTitle>Payment proof under review</AlertTitle>
+          <AlertTitle>Payment Under Review</AlertTitle>
           <AlertDescription>
+            We will unlock your ebook after checking your payment screenshot.
             Reference <span className="font-mono">{submission.reference}</span>{' '}
-            submitted {formatSubmittedAt(submission.submittedAt)}. The store
-            owner will verify your payment. Refresh this page to check the status.
+            submitted {formatSubmittedAt(submission.submittedAt)}. Refresh
+            this page to check the status.
           </AlertDescription>
         </Alert>
       </div>

@@ -175,6 +175,7 @@ export async function prepareBuyerDelivery(
       ebookId: order.ebook_id,
       buyerName: parsedBuyer.data.name,
       buyerMobile: parsedBuyer.data.mobile,
+      buyerEmail: parsedBuyer.data.email,
       sourcePdfPath: ebook.pdf_path,
     });
 

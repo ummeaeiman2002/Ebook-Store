@@ -18,7 +18,7 @@ const sections = [
     title: "How we use it",
     body: [
       "Your information is used to process orders, confirm payment through the automated gateway when it is enabled, generate your personalized copy, provide support, and protect the store from abuse.",
-      "Download links are short-lived and private. Your name and mobile number are printed on every page of your personalized copy after you acknowledge the watermark notice.",
+      "Download links are short-lived and private. Your name, mobile number and email address are printed on every page of your personalized copy after you acknowledge the watermark notice.",
     ],
   },
   {

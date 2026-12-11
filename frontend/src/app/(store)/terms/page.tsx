@@ -24,7 +24,7 @@ const sections = [
   {
     title: "Watermarking and consent",
     body: [
-      "After payment is confirmed, you must acknowledge a watermark notice before your personalized copy is generated. Your name and mobile number are printed on every page, together with a warning footer.",
+      "After payment is confirmed, you must acknowledge a watermark notice before your personalized copy is generated. Your name, mobile number and email address are printed on every page, together with a warning footer.",
       "This helps deter unauthorized sharing. It does not prevent a file that has already been downloaded from being copied.",
     ],
   },

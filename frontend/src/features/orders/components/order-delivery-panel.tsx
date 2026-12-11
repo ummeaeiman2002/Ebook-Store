@@ -18,6 +18,7 @@ type OrderDeliveryPanelProps = {
   orderNumber: string;
   buyerName: string;
   buyerMobile: string;
+  buyerEmail: string;
   alreadyAcknowledged: boolean;
 };
 
@@ -25,6 +26,7 @@ export function OrderDeliveryPanel({
   orderNumber,
   buyerName,
   buyerMobile,
+  buyerEmail,
   alreadyAcknowledged,
 }: OrderDeliveryPanelProps) {
   const [state, formAction, pending] = useActionState(
@@ -37,20 +39,21 @@ export function OrderDeliveryPanel({
       <div className="space-y-4">
         <Alert>
           <ShieldCheck aria-hidden="true" />
-          <AlertTitle>Your personalized copy is ready</AlertTitle>
+          <AlertTitle>Your ebook is unlocked</AlertTitle>
           <AlertDescription>
-            Your download link expires on{' '}
+            Your personalized copy is ready. Your download link expires on{' '}
             {new Date(state.expiresAt).toLocaleString()}. Save the file before
             the link expires.
           </AlertDescription>
         </Alert>
         <Button render={<a href={state.downloadUrl} />}>
           <Download aria-hidden="true" />
-          Download ebook
+          Download PDF
         </Button>
         <p className="text-xs text-muted-foreground">
-          This link is valid for 10 minutes and will not be shown again. If it
-          expires, contact the store owner to request a new one.
+          This link works once and expires in 10 minutes. It will not be
+          shown again. If it expires, contact the store owner to request a
+          new one.
         </p>
       </div>
     );
@@ -81,9 +84,9 @@ export function OrderDeliveryPanel({
       <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-4">
         <p className="font-medium">Watermark notice</p>
         <p className="text-sm text-muted-foreground">
-          Your full name and mobile number will be printed as a watermark on
-          every page of your personalized copy. This helps protect the ebook
-          from unauthorized sharing.
+          Your full name, mobile number and email address will be printed as
+          a watermark on every page of your personalized copy. This helps
+          protect the ebook from unauthorized sharing.
         </p>
         <dl className="grid gap-1 text-sm">
           <div className="flex gap-2">
@@ -93,6 +96,10 @@ export function OrderDeliveryPanel({
           <div className="flex gap-2">
             <dt className="text-muted-foreground">Mobile:</dt>
             <dd className="font-medium">{buyerMobile}</dd>
+          </div>
+          <div className="flex gap-2">
+            <dt className="text-muted-foreground">Email:</dt>
+            <dd className="font-medium">{buyerEmail}</dd>
           </div>
         </dl>
       </div>
@@ -128,21 +135,19 @@ export function OrderDeliveryPanel({
             htmlFor="acknowledged"
             className="font-normal leading-snug text-muted-foreground"
           >
-            I understand and agree that my name and mobile number will be
-            watermarked on every page.
+            I understand and agree that my name, mobile number and email
+            address will be watermarked on every page.
           </Label>
         </div>
       )}
 
       <Button type="submit" disabled={pending}>
-        {pending
-          ? 'Preparing your copy...'
-          : alreadyAcknowledged
-            ? 'Try preparing again'
-            : 'Acknowledge and prepare my copy'}
+        {pending ? 'Unlocking your ebook...' : 'Unlock Your Ebook'}
       </Button>
       <p className="text-xs text-muted-foreground">
-        Preparing your personalized PDF can take up to a minute.
+        Confirm your name, mobile and email above first. They will be
+        printed as a watermark on every page of your personalized copy.
+        Preparing your PDF can take up to a minute.
       </p>
     </form>
   );

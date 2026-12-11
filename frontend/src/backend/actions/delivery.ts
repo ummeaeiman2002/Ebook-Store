@@ -114,7 +114,7 @@ export async function prepareDeliveryAction(
       return {
         status: 'link-issued',
         message:
-          'A download link has already been issued for this order. If it has expired, contact the store owner to request a new one.',
+          'A download link has already been issued for this order. This link works once and expires in 10 minutes. If it has expired, contact the store owner to request a new one.',
       };
     case 'not-paid':
       return {

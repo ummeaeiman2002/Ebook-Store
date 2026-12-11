@@ -10,10 +10,17 @@ import { applyWatermark } from './watermark';
 const EBOOKS_BUCKET = 'ebooks';
 const PURCHASES_BUCKET = 'purchases';
 
-function buildWatermarkText(name: string, mobile: string): string {
+export function buildWatermarkLines(
+  name: string,
+  mobile: string,
+  email: string,
+): string[] {
   const safeName = name.trim().replace(/\s+/g, ' ').slice(0, 120);
   const safeMobile = mobile.trim().replace(/\s+/g, ' ').slice(0, 40);
-  return safeName + ' | ' + safeMobile;
+  const safeEmail = email.trim().replace(/\s+/g, ' ').slice(0, 120);
+  // Email is stamped alongside name and mobile because a name can be a
+  // nickname; the checkout email identifies the buyer unambiguously.
+  return [safeName, safeMobile, safeEmail].filter((line) => line.length > 0);
 }
 
 export type GeneratePersonalizedPdfResult =
@@ -27,6 +34,7 @@ export async function generatePersonalizedPdf(args: {
   ebookId: string;
   buyerName: string;
   buyerMobile: string;
+  buyerEmail: string;
   sourcePdfPath: string | null;
 }): Promise<GeneratePersonalizedPdfResult> {
   if (!args.sourcePdfPath) {
@@ -45,8 +53,12 @@ export async function generatePersonalizedPdf(args: {
 
     const arrayBuffer = await source.arrayBuffer();
     const inputBytes = new Uint8Array(arrayBuffer);
-    const watermarkText = buildWatermarkText(args.buyerName, args.buyerMobile);
-    const watermarkedBytes = await applyWatermark(inputBytes, watermarkText);
+    const watermarkLines = buildWatermarkLines(
+      args.buyerName,
+      args.buyerMobile,
+      args.buyerEmail,
+    );
+    const watermarkedBytes = await applyWatermark(inputBytes, watermarkLines);
 
     const hash = createHash('sha256').update(watermarkedBytes).digest('hex').slice(0, 16);
     const filename = args.purchaseId + '-' + hash + '.pdf';
@@ -76,6 +88,7 @@ export async function generatePersonalizedPdfWithServiceRole(args: {
   ebookId: string;
   buyerName: string;
   buyerMobile: string;
+  buyerEmail: string;
   sourcePdfPath: string | null;
 }): Promise<GeneratePersonalizedPdfResult> {
   const supabase = createSupabaseServiceRoleClient();

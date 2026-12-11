@@ -80,11 +80,17 @@ export async function GET(
   }
 
   if (link.revoked_at) {
-    return errorResponse('Link has been revoked.', 410);
+    return errorResponse(
+      'This link has already been used. Contact the store owner for a new one.',
+      410,
+    );
   }
 
   if (new Date(link.expires_at).getTime() <= Date.now()) {
-    return errorResponse('Link has expired.', 410);
+    return errorResponse(
+      'This link has expired. Contact the store owner for a new one.',
+      410,
+    );
   }
 
   const { data: purchase, error: purchaseError } = await supabase
@@ -147,7 +153,7 @@ export async function GET(
 
   if (!consumed) {
     return errorResponse(
-      'This download link has already been used. Contact the store owner for a new one.',
+      'This link has already been used. Contact the store owner for a new one.',
       410,
     );
   }

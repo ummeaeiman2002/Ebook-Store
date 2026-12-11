@@ -10,6 +10,7 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import { WATERMARK_WARNING } from '@/backend/pdf-generation/constants';
+import { buildWatermarkLines } from '@/backend/pdf-generation/service';
 import { applyWatermark } from '@/backend/pdf-generation/watermark';
 
 function readPageContent(pdfDoc: PDFDocument, pageIndex: number): string {
@@ -59,11 +60,21 @@ async function createTwoPagePdf(): Promise<Uint8Array> {
 }
 
 describe('PDF watermarking', () => {
+  it('builds watermark lines with name, mobile and email', () => {
+    expect(
+      buildWatermarkLines('  Test   Buyer ', ' 03001234567 ', ' buyer@example.com '),
+    ).toEqual(['Test Buyer', '03001234567', 'buyer@example.com']);
+  });
+
   it('applies the buyer watermark and warning to every page', async () => {
     const source = await createTwoPagePdf();
-    const watermarkText = 'Test Buyer | 03001234567';
+    const watermarkLines = buildWatermarkLines(
+      'Test Buyer',
+      '03001234567',
+      'buyer@example.com',
+    );
 
-    const output = await applyWatermark(source, watermarkText);
+    const output = await applyWatermark(source, watermarkLines);
     const result = await PDFDocument.load(output);
 
     expect(output.byteLength).toBeGreaterThan(source.byteLength);
@@ -72,8 +83,13 @@ describe('PDF watermarking', () => {
     for (let index = 0; index < result.getPageCount(); index += 1) {
       const content = readPageContent(result, index);
 
-      expect(content).toContain(watermarkText);
+      for (const line of watermarkLines) {
+        expect(content).toContain(line);
+      }
       expect(content).toContain(WATERMARK_WARNING);
+      // Diagonal placement: a rotation matrix (cos/sin of 30 degrees)
+      // appears in the text matrix of the watermark lines.
+      expect(content).toContain('0.866025');
     }
   });
 });

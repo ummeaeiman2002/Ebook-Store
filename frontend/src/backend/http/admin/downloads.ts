@@ -110,12 +110,12 @@ export async function POST(request: Request) {
   ] = await Promise.all([
     serviceClient
       .from('orders')
-      .select('status')
+      .select('status,buyer_name_snapshot,buyer_mobile_snapshot')
       .eq('id', purchase.order_id)
       .maybeSingle(),
     serviceClient
       .from('buyers')
-      .select('name,mobile')
+      .select('name,mobile,email')
       .eq('id', purchase.buyer_id)
       .maybeSingle(),
     serviceClient
@@ -180,8 +180,9 @@ export async function POST(request: Request) {
       supabase: serviceClient,
       purchaseId: purchase.id,
       ebookId: purchase.ebook_id,
-      buyerName: buyer.name,
-      buyerMobile: buyer.mobile,
+      buyerName: order.buyer_name_snapshot ?? buyer.name,
+      buyerMobile: order.buyer_mobile_snapshot ?? buyer.mobile,
+      buyerEmail: buyer.email,
       sourcePdfPath: ebook.pdf_path,
     });
 
