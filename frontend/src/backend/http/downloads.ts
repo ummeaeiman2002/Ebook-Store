@@ -122,17 +122,34 @@ export async function GET(
     .createSignedUrl(purchase.pdf_path, 60);
 
   if (signedUrlError || !signedUrlData?.signedUrl) {
-    logError('Signed URL failed', { code: signedUrlError?.message });
+    logError('Signed URL failed', {
+      code: signedUrlError?.statusCode ?? signedUrlError?.name,
+    });
     return errorResponse('Could not create download link.', 500);
   }
 
-  const { error: usageError } = await supabase
+  // One-time use: atomically consume the link before redirecting. The
+  // conditional update wins for exactly one request; concurrent or repeat
+  // uses get a clear "already used" response instead of a fresh URL.
+  const nowIso = new Date().toISOString();
+  const { data: consumed, error: consumeError } = await supabase
     .from('download_links')
-    .update({ last_used_at: new Date().toISOString() })
-    .eq('id', link.id);
+    .update({ revoked_at: nowIso, last_used_at: nowIso })
+    .eq('id', link.id)
+    .is('revoked_at', null)
+    .select('id')
+    .maybeSingle();
 
-  if (usageError) {
-    logError('Download usage update failed', { code: usageError.code });
+  if (consumeError) {
+    logError('Download link consume failed', { code: consumeError.code });
+    return errorResponse('Could not validate link.', 500);
+  }
+
+  if (!consumed) {
+    return errorResponse(
+      'This download link has already been used. Contact the store owner for a new one.',
+      410,
+    );
   }
 
   const response = NextResponse.redirect(signedUrlData.signedUrl, 302);

@@ -2,6 +2,7 @@ type RateLimitEntry = {
   count: number;
   limit: number;
   resetAt: number;
+  lastAccessAt: number;
 };
 
 const buckets = new Map<string, RateLimitEntry>();
@@ -18,17 +19,26 @@ function sweepExpired(now: number): void {
   }
 }
 
-function evictClosestToReset(excludeKey: string): void {
+/**
+ * Evicts the least recently used bucket. Evicting by nearest reset would
+ * let an attacker flood junk keys to drop a victim's bucket (for example
+ * the admin-login account bucket) and reset its count; LRU eviction drops
+ * the stalest keys instead, and actively-used buckets stay protected.
+ * Note: counters are per-instance memory. On multi-instance serverless
+ * deployments limits multiply per instance; move to a shared store
+ * (Supabase/Upstash) if abuse appears.
+ */
+function evictLeastRecentlyUsed(excludeKey: string): void {
   let evictKey: string | null = null;
-  let earliestReset = Number.POSITIVE_INFINITY;
+  let oldestAccess = Number.POSITIVE_INFINITY;
 
   for (const [key, entry] of buckets) {
     if (key === excludeKey) {
       continue;
     }
 
-    if (entry.resetAt < earliestReset) {
-      earliestReset = entry.resetAt;
+    if (entry.lastAccessAt < oldestAccess) {
+      oldestAccess = entry.lastAccessAt;
       evictKey = key;
     }
   }
@@ -49,7 +59,7 @@ function makeRoom(key: string, now: number): void {
     return;
   }
 
-  evictClosestToReset(key);
+  evictLeastRecentlyUsed(key);
 }
 
 export type RateLimitResult =
@@ -76,9 +86,16 @@ export function rateLimit(
 
   if (!entry || entry.resetAt <= now) {
     makeRoom(key, now);
-    buckets.set(key, { count: 1, limit, resetAt: now + windowMs });
+    buckets.set(key, {
+      count: 1,
+      limit,
+      resetAt: now + windowMs,
+      lastAccessAt: now,
+    });
     return { ok: true, remaining: limit - 1 };
   }
+
+  entry.lastAccessAt = now;
 
   if (entry.count >= entry.limit) {
     return { ok: false, retryAfterMs: entry.resetAt - now };
@@ -109,4 +126,9 @@ export function peekRateLimit(key: string): RateLimitPeek {
 
 export function trackedBucketCount(): number {
   return buckets.size;
+}
+
+/** Clears one bucket (for example after a successful admin sign-in). */
+export function resetRateLimit(key: string): void {
+  buckets.delete(key);
 }

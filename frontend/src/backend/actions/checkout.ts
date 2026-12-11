@@ -50,9 +50,12 @@ export async function createOrderAction(
   const requestHeaders = await headers();
   const clientKey = getClientKey(requestHeaders);
   const ipLimit = rateLimit(`order:ip:${clientKey}`, 5, 10 * 60 * 1000);
+  // The email bucket is deliberately generous: keyed by a submitted
+  // address, a tight limit would let an attacker block a victim's email
+  // from ordering. The IP bucket above is the primary throttle.
   const emailLimit = rateLimit(
     `order:email:${parsed.data.email.toLowerCase()}`,
-    3,
+    10,
     30 * 60 * 1000,
   );
 

@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { logError } from '@/backend/lib/logger';
 import { createSupabaseServerClient } from '@/backend/supabase/server';
+import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
 import { parseStoreCurrency } from '@/backend/currency/resolver';
 import type {
   AdminAuditLog,
@@ -118,7 +119,10 @@ export const getOrderByNumber = cache(
       return { status: 'not-found' };
     }
 
-    const supabase = await createSupabaseServerClient();
+    // get_public_order is service-role only (migration 0012) so direct
+    // PostgREST calls with the anon key cannot bypass the order-page
+    // rate limiter. The service-role client runs server-side only.
+    const supabase = createSupabaseServiceRoleClient();
 
     if (!supabase) {
       return { status: 'unconfigured' };
@@ -436,7 +440,7 @@ export async function getAdminOrderDetail(
 
         const { data: signed, error: signedError } = await supabase.storage
           .from('payment-proofs')
-          .createSignedUrl(submission.screenshot_path, 3600);
+          .createSignedUrl(submission.screenshot_path, 600);
 
         if (signedError) {
           logError('Admin payment screenshot signing failed');

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   allowedCurrenciesForCountry,
@@ -28,16 +28,17 @@ describe('parseStoreCurrency', () => {
 });
 
 describe('detectRequestCountry', () => {
-  it('reads the country from Vercel, Cloudflare, or custom headers', () => {
+  it('reads the country only from platform-set headers', () => {
     expect(
       detectRequestCountry(new Headers({ 'x-vercel-ip-country': 'PK' })),
     ).toBe('PK');
     expect(detectRequestCountry(new Headers({ 'cf-ipcountry': 'AE' }))).toBe(
       'AE',
     );
-    expect(detectRequestCountry(new Headers({ 'x-country-code': 'gb' }))).toBe(
-      'GB',
-    );
+    // A generic client-set header must never unlock the Pakistan market.
+    expect(
+      detectRequestCountry(new Headers({ 'x-country-code': 'PK' })),
+    ).toBeNull();
   });
 
   it('ignores malformed values and missing headers', () => {
@@ -94,6 +95,20 @@ describe('Pakistan market gating', () => {
     expect(allowedCurrenciesForCountry('PK')).toEqual(['PKR', 'USD']);
     expect(allowedCurrenciesForCountry(null)).toEqual(['PKR', 'USD']);
     expect(allowedCurrenciesForCountry('US')).toEqual(['USD']);
+  });
+
+  it('fails closed for unknown geo in production', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+
+    expect(isPakistanMarket(null)).toBe(false);
+    expect(canUseManualPayments(null)).toBe(false);
+    expect(allowedCurrenciesForCountry(null)).toEqual(['USD']);
+    expect(defaultCurrencyForCountry(null)).toBe('USD');
+    expect(isPakistanMarket('PK')).toBe(true);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 });
 

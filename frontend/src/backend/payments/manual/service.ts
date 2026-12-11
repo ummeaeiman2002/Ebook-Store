@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { createHash } from 'crypto';
+
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { getManualPaymentConfig } from '@/backend/config/env';
@@ -13,6 +15,8 @@ export type SubmitManualPaymentResult =
   | { status: 'not-found' }
   | { status: 'not-payable' }
   | { status: 'already-pending' }
+  | { status: 'duplicate-proof' }
+  | { status: 'email-mismatch' }
   | { status: 'invalid-method' }
   | { status: 'not-configured' }
   | { status: 'geo-restricted' }
@@ -29,12 +33,14 @@ type OrderRow = {
   id: string;
   status: string;
   currency: string;
+  buyer: { email: string } | null;
 };
 
 export async function submitManualPayment(
   supabase: SupabaseClient,
   input: {
     orderNumber: string;
+    buyerEmail: string;
     paymentMethod: ManualPaymentMethodId;
     reference: string;
     note?: string;
@@ -50,7 +56,7 @@ export async function submitManualPayment(
 
   const { data: order, error: orderError } = await supabase
     .from('orders')
-    .select('id,status,currency')
+    .select('id,status,currency,buyer:buyers(email)')
     .eq('order_number', normalized)
     .maybeSingle();
 
@@ -65,7 +71,18 @@ export async function submitManualPayment(
     return { status: 'not-found' };
   }
 
-  const typedOrder = order as OrderRow;
+  const typedOrder = order as unknown as OrderRow;
+
+  // Second factor: the order number alone must not let a stranger submit
+  // a proof that blocks the real buyer. The submitted email must match
+  // the email the order was placed with.
+  if (
+    !typedOrder.buyer ||
+    typedOrder.buyer.email.toLowerCase() !==
+      input.buyerEmail.trim().toLowerCase()
+  ) {
+    return { status: 'email-mismatch' };
+  }
 
   if (typedOrder.status !== 'pending_payment') {
     return { status: 'not-payable' };
@@ -95,6 +112,41 @@ export async function submitManualPayment(
     return { status: 'screenshot-required' };
   }
 
+  // Deduplication: one real payment must not back many orders. The same
+  // transaction reference or the same screenshot bytes may not appear on
+  // another live (pending or approved) proof. Database unique indexes
+  // (migration 0012) back this check against races.
+  const normalizedReference = input.reference.trim().toUpperCase();
+  const screenshotSha256 = createHash('sha256')
+    .update(input.screenshot.bytes)
+    .digest('hex');
+
+  const escapedReference = normalizedReference.replace(/[%_\\]/g, '\\$&');
+
+  const { data: duplicates, error: duplicateError } = await supabase
+    .from('manual_payment_submissions')
+    .select('id,order_id')
+    .in('status', ['pending_review', 'approved'])
+    .or(
+      `reference.ilike.${escapedReference},screenshot_sha256.eq.${screenshotSha256}`,
+    )
+    .limit(5);
+
+  if (duplicateError) {
+    logError('Manual payment: duplicate check failed', {
+      code: duplicateError.code,
+    });
+    return { status: 'error' };
+  }
+
+  const foreignDuplicate = (duplicates ?? []).some(
+    (row) => (row as { order_id: string }).order_id !== typedOrder.id,
+  );
+
+  if (foreignDuplicate) {
+    return { status: 'duplicate-proof' };
+  }
+
   // The screenshot goes to private storage under the order id. The service
   // role writes it; only the admin can read it back through a signed URL.
   const screenshotPath = `${typedOrder.id}/${crypto.randomUUID()}.${input.screenshot.extension}`;
@@ -118,6 +170,7 @@ export async function submitManualPayment(
       reference: input.reference,
       note: input.note ?? null,
       screenshot_path: screenshotPath,
+      screenshot_sha256: screenshotSha256,
       status: 'pending_review',
     })
     .select('id')
@@ -128,6 +181,10 @@ export async function submitManualPayment(
     await supabase.storage.from(PAYMENT_PROOF_BUCKET).remove([screenshotPath]);
 
     if (error.code === '23505') {
+      // Either this order already has a pending proof, or the reference /
+      // screenshot collided with another order's live proof (unique
+      // indexes from migration 0012). The pre-check above distinguishes
+      // the common case; treat a race collision conservatively.
       return { status: 'already-pending' };
     }
 

@@ -105,10 +105,25 @@ export async function createPolarProduct(
 
   const price = parsed.data.prices[0];
 
+  // Trust the amount Polar actually stored, not the requested one: if
+  // they ever diverge, the webhook reconciliation must compare against
+  // reality and the mismatch should surface here, not at payment time.
+  if (
+    price.price_amount === null ||
+    price.price_amount === undefined ||
+    price.price_amount !== args.priceAmountCents
+  ) {
+    logError('Polar product price mismatch', {
+      expected: args.priceAmountCents,
+      actual: price.price_amount ?? null,
+    });
+    return null;
+  }
+
   return {
     id: parsed.data.id,
     priceId: price.id,
-    priceAmountCents: args.priceAmountCents,
+    priceAmountCents: price.price_amount,
   };
 }
 

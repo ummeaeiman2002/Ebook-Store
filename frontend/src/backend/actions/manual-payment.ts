@@ -7,6 +7,7 @@ import { getClientKey } from '@/backend/http/client-ip';
 import { submitManualPayment } from '@/backend/payments/manual/service';
 import {
   submitManualPaymentSchema,
+  validateScreenshotBytes,
   validateScreenshotFile,
   type SubmitManualPaymentInput,
 } from '@/backend/payments/manual/validation';
@@ -18,7 +19,10 @@ export type ManualPaymentFormState =
   | {
       status: 'field-error';
       fieldErrors: Partial<
-        Record<'paymentMethod' | 'reference' | 'note' | 'screenshot', string>
+        Record<
+          'buyerEmail' | 'paymentMethod' | 'reference' | 'note' | 'screenshot',
+          string
+        >
       >;
     }
   | { status: 'error'; message: string }
@@ -26,16 +30,25 @@ export type ManualPaymentFormState =
 
 function extractFieldErrors(
   issues: { path: PropertyKey[]; message: string }[],
-): Partial<Record<'paymentMethod' | 'reference' | 'note' | 'screenshot', string>> {
+): Partial<
+  Record<
+    'buyerEmail' | 'paymentMethod' | 'reference' | 'note' | 'screenshot',
+    string
+  >
+> {
   const fieldErrors: Partial<
-    Record<'paymentMethod' | 'reference' | 'note' | 'screenshot', string>
+    Record<
+      'buyerEmail' | 'paymentMethod' | 'reference' | 'note' | 'screenshot',
+      string
+    >
   > = {};
 
   for (const issue of issues) {
     const field = issue.path[0];
 
     if (
-      (field === 'paymentMethod' ||
+      (field === 'buyerEmail' ||
+        field === 'paymentMethod' ||
         field === 'reference' ||
         field === 'note' ||
         field === 'screenshot') &&
@@ -54,6 +67,7 @@ export async function submitManualPaymentAction(
 ): Promise<ManualPaymentFormState> {
   const parsed = submitManualPaymentSchema.safeParse({
     orderNumber: formData.get('orderNumber'),
+    buyerEmail: formData.get('buyerEmail'),
     paymentMethod: formData.get('paymentMethod'),
     reference: formData.get('reference'),
     note: formData.get('note') ?? undefined,
@@ -130,13 +144,31 @@ export async function submitManualPaymentAction(
     };
   }
 
+  const screenshotBytes = new Uint8Array(
+    await screenshotFile.arrayBuffer(),
+  );
+
+  // The declared MIME type is attacker-controlled; verify the bytes.
+  const bytesCheck = validateScreenshotBytes(
+    screenshotBytes,
+    screenshotFile.type,
+  );
+
+  if (!bytesCheck.ok) {
+    return {
+      status: 'field-error',
+      fieldErrors: { screenshot: bytesCheck.message },
+    };
+  }
+
   const result = await submitManualPayment(supabase, {
     orderNumber,
+    buyerEmail: input.buyerEmail,
     paymentMethod: input.paymentMethod,
     reference: input.reference,
     note: input.note,
     screenshot: {
-      bytes: new Uint8Array(await screenshotFile.arrayBuffer()),
+      bytes: screenshotBytes,
       contentType: screenshotFile.type,
       extension: screenshotCheck.extension,
     },
@@ -149,6 +181,20 @@ export async function submitManualPaymentAction(
         status: 'success',
         message:
           'Payment proof submitted. The store owner will verify your payment and unlock your download.',
+      };
+    case 'duplicate-proof':
+      return {
+        status: 'error',
+        message:
+          'This transaction reference or screenshot was already used for another order. Each payment can only be used once. If you paid again, submit the new receipt.',
+      };
+    case 'email-mismatch':
+      return {
+        status: 'field-error',
+        fieldErrors: {
+          buyerEmail:
+            'This email does not match the email used for this order. Enter the checkout email and try again.',
+        },
       };
     case 'already-pending':
       return {

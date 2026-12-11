@@ -37,6 +37,25 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+// The order page is reachable with the order number alone, so buyer
+// contact details are masked: enough for the buyer to recognize their
+// order, not enough for a stranger holding the link to harvest PII.
+function maskEmail(email: string): string {
+  const [local, domain] = email.split('@');
+
+  if (!local || !domain) {
+    return '•••';
+  }
+
+  return `${local.slice(0, 1)}•••@${domain}`;
+}
+
+function maskMobile(mobile: string): string {
+  const digits = mobile.replace(/\D/g, '');
+
+  return digits.length >= 4 ? `••• ${digits.slice(-4)}` : '•••';
+}
+
 function getStatusInfo(status: string) {
   if (status === 'paid') {
     return {
@@ -233,7 +252,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
                 <OrderDeliveryPanel
                   orderNumber={order.order_number}
                   buyerName={buyer.name}
-                  buyerMobile={buyer.mobile}
+                  buyerMobile={maskMobile(buyer.mobile)}
                   alreadyAcknowledged={Boolean(delivery.acknowledgedAt)}
                 />
               )}
@@ -257,8 +276,8 @@ export default async function OrderPage({ params }: OrderPageProps) {
             <div className="space-y-1 text-sm">
               <p className="font-medium">Buyer</p>
               <p className="text-muted-foreground">{buyer.name}</p>
-              <p className="text-muted-foreground">{buyer.email}</p>
-              <p className="text-muted-foreground">{buyer.mobile}</p>
+              <p className="text-muted-foreground">{maskEmail(buyer.email)}</p>
+              <p className="text-muted-foreground">{maskMobile(buyer.mobile)}</p>
             </div>
             <div className="flex items-center gap-2">
               <Badge variant="outline">Status: {order.status.replace('_', ' ')}</Badge>

@@ -7,11 +7,10 @@ import type { StoreCurrency } from '@/types/domain';
 export const CURRENCY_COOKIE = 'store_currency';
 export const CURRENCY_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
-const GEO_COUNTRY_HEADERS = [
-  'x-vercel-ip-country',
-  'cf-ipcountry',
-  'x-country-code',
-];
+// Only platform-set geo headers are trusted. The deployment platform
+// (Vercel/Cloudflare) overwrites these at the edge; a generic
+// "x-country-code" header is client-spoofable and is not accepted.
+const GEO_COUNTRY_HEADERS = ['x-vercel-ip-country', 'cf-ipcountry'];
 
 export function parseStoreCurrency(
   value: string | null | undefined,
@@ -35,21 +34,37 @@ export function detectRequestCountry(requestHeaders: Headers): string | null {
 }
 
 /**
+ * Unknown geo fails closed in production: without a platform geo header
+ * the visitor is treated as international (USD, card only), so a stripped
+ * or missing header can never unlock PKR pricing or manual payments.
+ * Outside production (local development) the home market is assumed.
+ */
+function unknownGeoIsPakistan(): boolean {
+  return process.env.NODE_ENV !== 'production';
+}
+
+/**
  * Pakistan is charged in PKR; every other known country defaults to USD.
- * Without geo information the store assumes its home market (PKR).
  */
 export function defaultCurrencyForCountry(country: string | null): StoreCurrency {
-  return country && country !== 'PK' ? 'USD' : 'PKR';
+  if (country) {
+    return country === 'PK' ? 'PKR' : 'USD';
+  }
+
+  return unknownGeoIsPakistan() ? 'PKR' : 'USD';
 }
 
 /**
  * Owner rule (2026-12-11): PKR pricing and the JazzCash/Easypaisa manual
  * payment route are Pakistan-only. A known non-PK country is never treated
- * as the Pakistan market; missing geo data (local development, headerless
- * proxies) falls back to the home market so the store stays usable.
+ * as the Pakistan market, and in production unknown geo fails closed.
  */
 export function isPakistanMarket(country: string | null): boolean {
-  return country === null || country === 'PK';
+  if (country) {
+    return country === 'PK';
+  }
+
+  return unknownGeoIsPakistan();
 }
 
 /** Manual bank/JazzCash/Easypaisa payment is offered to Pakistan only. */
@@ -98,7 +113,11 @@ export function resolveStoreCurrencyFrom(
     };
   }
 
-  return { currency: 'PKR', country: null, source: 'default' };
+  return {
+    currency: defaultCurrencyForCountry(null),
+    country: null,
+    source: 'default',
+  };
 }
 
 export async function resolveStoreCurrency(): Promise<ResolvedStoreCurrency> {

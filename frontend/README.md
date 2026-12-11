@@ -45,14 +45,27 @@ private download links are in scope.
   `CRON_SECRET`-protected cron endpoint, a health endpoint, and structured JSON
   logging (B2). Whop refund reconciliation (B1) is disabled with the rest of the
   Whop integration.
+- Phase 10 implemented: dual-currency pricing (PKR for Pakistan, USD
+  international) with server-side currency resolution, per-ebook USD
+  prices, order amount snapshots, and display-only local-currency
+  conversion for international visitors (migration `0008`).
 - Phase 11 implemented (owner-directed, 2026-12-11): Polar automatic card
   payments for USD orders (hosted checkout, signature-verified webhook,
-  amount reconciliation, audit), JazzCash/Easypaisa payment screenshots
-  (private `payment-proofs` bucket, admin signed-URL view), and
-  Pakistan-IP gating (PKR pricing and manual payments are Pakistan-only;
-  international visitors pay by card in USD). Apply migrations `0010` and
-  `0011`. Live verification needs a Polar sandbox account and a configured
-  Supabase project.
+  amount reconciliation, audit, full-refund handling with download
+  revocation), JazzCash/Easypaisa payment screenshots (private
+  `payment-proofs` bucket, admin signed-URL view, reference/screenshot
+  deduplication), Pakistan-IP gating (PKR pricing and manual payments are
+  Pakistan-only; international visitors pay by card in USD; unknown geo
+  fails closed in production), buyer-email second factor for delivery and
+  payment proofs, one-time download links, and checkout identity
+  snapshots. Apply migrations `0010`, `0011`, and `0012`. Live
+  verification needs a Polar sandbox account and a configured Supabase
+  project.
+
+Deployment note: geo and client-IP headers are trusted only as set by
+the hosting edge (Vercel/Cloudflare). Deploy behind the platform edge
+only; never expose the origin server directly, or the Pakistan-IP gate
+and rate limits can be spoofed.
 
 Admin access requires Supabase Auth plus a matching row in `public.admin_users`.
 
@@ -107,8 +120,13 @@ be exposed with a `NEXT_PUBLIC_` prefix.
    - `supabase/migrations/0009_manual_payments.sql`
    - `supabase/migrations/0010_payment_proof_screenshot.sql`
    - `supabase/migrations/0011_polar_payments.sql`
-4. Create an admin user in Supabase Dashboard > Authentication > Users.
-5. Allowlist that user's UUID in SQL:
+   - `supabase/migrations/0012_security_hardening.sql`
+4. Create an admin user in Supabase Dashboard > Authentication > Users >
+   Add user. Enter the admin email and a strong password, and enable
+   Auto Confirm so the account can sign in immediately. Then copy the
+   user's UUID from the Authentication > Users list.
+5. Allowlist that user's UUID in Dashboard > SQL Editor (run it there,
+   as the database owner; the app itself cannot insert allowlist rows):
 
    ```sql
    insert into public.admin_users (user_id) values ('<auth-user-uuid>');
@@ -221,33 +239,11 @@ Pakistan (PKR) buyers:
 
 International (USD) buyers pay by card through Polar (see "Polar card
 payments" above); they are never shown JazzCash/Easypaisa or a local PKR
-account. The separate international manual account set below is currently
-unused by the checkout flow (USD manual proof submission is rejected by
-the Pakistan-IP gate) and is kept only for a possible future manual USD
-route:
-
-1. Set `MANUAL_PAYMENT_INTL_ACCOUNT_NAME` and
-   `MANUAL_PAYMENT_INTL_ACCOUNT_NUMBER` (IBAN, Wise email/tag, Payoneer, or
-   account number).
-2. Set `MANUAL_PAYMENT_INTL_METHOD_LABEL` to what buyers should see, such as
-   `Bank remittance`, `Wise transfer`, or `Payoneer`. To let international
-   buyers remit into your existing Pakistani bank account, reuse that bank's
-   IBAN and SWIFT here and set the label to `Bank remittance`. Optionally add
-   `MANUAL_PAYMENT_INTL_BANK_NAME`, `MANUAL_PAYMENT_INTL_IBAN`,
-   `MANUAL_PAYMENT_INTL_SWIFT`, `MANUAL_PAYMENT_INTL_INSTRUCTIONS`, and
-   `MANUAL_PAYMENT_INTL_WHATSAPP`.
-3. Set `MANUAL_PAYMENT_INTL_ENABLED=false` to pause USD checkout.
-
-USD orders show the exact amount in USD (e.g. `$6.00`). If you accept a PKR
-equivalent by remittance, say so in `MANUAL_PAYMENT_INTL_INSTRUCTIONS` (for
-example: "Send the USD amount shown, or the equivalent in PKR via bank
-remittance; add bank fees so the received amount covers the order total"). The
-admin still verifies the actual received amount before approving.
-
-The account set is chosen by the order's stored currency: `PKR` orders see the
-Pakistan accounts and `USD` orders see the international account. There is no
-cross-currency fallback; if the matching set is not configured, that currency
-shows payment as unavailable instead of the wrong account.
+account, and manual proof submission is rejected for USD orders and for
+known non-PK visitors. The `MANUAL_PAYMENT_INTL_*` variables are legacy
+configuration kept only for a possible future manual USD route; they are
+not read by the live checkout flow and can stay unset. USD checkout is
+paused by unsetting the Polar variables, not by the INTL flags.
 
 Buyer flow (PKR manual orders): creating an order stores it as
 `pending_payment`. The order page shows the Pakistan accounts and the
@@ -270,8 +266,9 @@ self-approve or mark an order paid from the browser.
 
 Whop compatibility: `src/backend/payments/whop/*`, the Whop action, config
 functions, and Whop tests are commented out. `/api/payments/whop` returns `410`.
-Migrations `0005`, `0006`, and the legacy `payment_webhook_events` table remain
-for history but are unused.
+Migrations `0005` and `0006` remain for history; the
+`payment_webhook_events` table is reused by Polar (rows carry
+`provider = 'polar'`).
 
 ## Health and maintenance
 
@@ -394,19 +391,17 @@ src/
   components/
     layout/             site header, footer, admin shell
     ui/                 shadcn/ui base components
-  features/             business logic modules
-  lib/
-    auth/               session and admin authorization helpers
-    supabase/           browser, server, and service-role clients
+  backend/              server-only business logic, actions, http handlers
+  features/             UI feature components and formatting helpers
+  lib/                  env access, Supabase clients, utilities
   types/                shared TypeScript types
 supabase/               migrations
 tests/                  unit and integration tests
 scripts/                load-check script
-spec/                   product spec, plan, tasks, process notes
 ```
 
 ## Documentation
 
-- `ebookconstitution.md` - binding project rules
-- `AGENTS.md` - agent workflow and guardrails
-- `spec/spec.md`, `spec/plan.md`, `spec/tasks.md` - product scope and phases
+- `../ebookconstitution.md` - binding project rules (repo root)
+- `../AGENTS.md` - agent workflow and guardrails (repo root)
+- `../spec/spec.md`, `../spec/plan.md`, `../spec/tasks.md` - product scope and phases (repo root)

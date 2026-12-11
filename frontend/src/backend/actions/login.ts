@@ -5,7 +5,11 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { getClientKey } from "@/backend/http/client-ip";
-import { rateLimit } from "@/backend/rate-limit/memory";
+import {
+  peekRateLimit,
+  rateLimit,
+  resetRateLimit,
+} from "@/backend/rate-limit/memory";
 import { createSupabaseServerClient } from "@/backend/supabase/server";
 
 export type LoginState = {
@@ -49,10 +53,13 @@ export async function signInAction(
   const requestHeaders = await headers();
   const clientIp = getClientKey(requestHeaders);
   const email = parsed.data.email.toLowerCase();
-  const ipLimit = rateLimit(`admin-login:ip:${clientIp}`, 10);
-  const accountLimit = rateLimit(`admin-login:account:${email}`, 5);
+  const ipKey = `admin-login:ip:${clientIp}`;
+  const accountKey = `admin-login:account:${email}`;
 
-  if (!ipLimit.ok || !accountLimit.ok) {
+  // Only failures count toward the limits, and a successful sign-in
+  // clears them. Counting every attempt would let an attacker keep the
+  // admin locked out indefinitely with periodic failed logins.
+  if (peekRateLimit(ipKey).blocked || peekRateLimit(accountKey).blocked) {
     return { error: "Too many sign-in attempts. Try again later." };
   }
 
@@ -68,8 +75,13 @@ export async function signInAction(
   });
 
   if (error) {
+    rateLimit(ipKey, 10, 10 * 60 * 1000);
+    rateLimit(accountKey, 20, 30 * 60 * 1000);
     return { error: "Invalid email or password." };
   }
+
+  resetRateLimit(ipKey);
+  resetRateLimit(accountKey);
 
   redirect(safeNextPath(formData.get("next")));
 }

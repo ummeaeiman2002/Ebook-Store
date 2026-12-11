@@ -52,6 +52,17 @@ export default async function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
+  // Authorize, not just authenticate: a signed-in non-admin account must
+  // not reach any /admin page, even one added outside the protected
+  // layout later. Layout/API checks remain as defense in depth.
+  const { data: isAdmin, error: adminError } = await supabase.rpc("is_admin");
+
+  if (adminError || isAdmin !== true) {
+    const loginUrl = new URL(LOGIN_PATH, request.url);
+    loginUrl.searchParams.set("error", "not-admin");
+    return NextResponse.redirect(loginUrl);
+  }
+
   return response;
 }
 

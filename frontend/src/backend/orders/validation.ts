@@ -35,6 +35,12 @@ export const orderNumberSchema = z
 
 export const acknowledgeDeliverySchema = z.object({
   orderNumber: orderNumberSchema,
+  buyerEmail: z
+    .string()
+    .trim()
+    .min(1, 'Enter the email address you used at checkout.')
+    .email('Enter the email address you used at checkout.')
+    .max(254, 'Use 254 characters or fewer.'),
   acknowledged: z.string().refine((value) => value === 'on', {
     message:
       'Acknowledge the watermark notice before generating your personalized copy.',

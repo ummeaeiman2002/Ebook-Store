@@ -85,9 +85,10 @@ export async function approveManualPaymentAction(
   }
 
   const server = await createSupabaseServerClient();
+  let auditOk = false;
 
   if (server) {
-    await recordAdminAudit({
+    const audit = await recordAdminAudit({
       client: server,
       serviceClient: supabase,
       adminUserId: auth.user.id,
@@ -99,13 +100,16 @@ export async function approveManualPaymentAction(
         payment_method: result.paymentMethod,
       },
     });
+    auditOk = audit.ok;
   }
 
   revalidateOrder(result.orderId);
 
   return {
     status: 'success',
-    message: 'Payment approved. The order is now paid.',
+    message: auditOk
+      ? 'Payment approved. The order is now paid.'
+      : 'Payment approved and the order is paid, but the audit record could not be written. Please note this approval manually.',
   };
 }
 
@@ -170,9 +174,10 @@ export async function rejectManualPaymentAction(
   }
 
   const server = await createSupabaseServerClient();
+  let auditOk = false;
 
   if (server) {
-    await recordAdminAudit({
+    const audit = await recordAdminAudit({
       client: server,
       serviceClient: supabase,
       adminUserId: auth.user.id,
@@ -184,12 +189,15 @@ export async function rejectManualPaymentAction(
         payment_method: result.paymentMethod,
       },
     });
+    auditOk = audit.ok;
   }
 
   revalidateOrder(result.orderId);
 
   return {
     status: 'success',
-    message: 'Payment proof rejected. The buyer can submit a new proof.',
+    message: auditOk
+      ? 'Payment proof rejected. The buyer can submit a new proof.'
+      : 'Payment proof rejected, but the audit record could not be written. Please note this rejection manually.',
   };
 }

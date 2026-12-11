@@ -75,6 +75,7 @@ describe('delivery acknowledgement validation', () => {
     expect(
       acknowledgeDeliverySchema.safeParse({
         orderNumber: 'ES-0123456789ABCDEF',
+        buyerEmail: 'buyer@example.com',
         acknowledged: 'on',
       }).success,
     ).toBe(true);
@@ -82,7 +83,16 @@ describe('delivery acknowledgement validation', () => {
     expect(
       acknowledgeDeliverySchema.safeParse({
         orderNumber: 'ES-0123456789ABCDEF',
+        buyerEmail: 'buyer@example.com',
         acknowledged: 'off',
+      }).success,
+    ).toBe(false);
+
+    // The checkout email is the second factor for delivery issuance.
+    expect(
+      acknowledgeDeliverySchema.safeParse({
+        orderNumber: 'ES-0123456789ABCDEF',
+        acknowledged: 'on',
       }).success,
     ).toBe(false);
   });

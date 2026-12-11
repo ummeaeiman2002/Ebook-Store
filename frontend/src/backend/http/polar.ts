@@ -50,6 +50,12 @@ export async function POST(request: Request) {
     );
   }
 
+  const contentLength = Number(request.headers.get('content-length'));
+
+  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+    return jsonError('Payload too large.', 413);
+  }
+
   const rawBody = await request.text();
 
   if (Buffer.byteLength(rawBody, 'utf8') > MAX_BODY_BYTES) {

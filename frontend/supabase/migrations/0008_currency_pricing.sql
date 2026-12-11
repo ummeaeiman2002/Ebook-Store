@@ -57,8 +57,12 @@ alter table public.orders
 comment on column public.orders.amount_usd_cents is
   'Charged amount snapshot in USD cents when currency is USD.';
 
--- Public catalog view gains the USD price.
-create or replace view public.published_ebooks
+-- Public catalog view gains the USD price. The new column is inserted in
+-- the middle of the column list, which CREATE OR REPLACE VIEW cannot do
+-- (Postgres only allows appending columns), so drop and recreate.
+drop view if exists public.published_ebooks;
+
+create view public.published_ebooks
 with (security_invoker = false)
 as
 select
@@ -79,7 +83,11 @@ grant select on public.published_ebooks to anon, authenticated;
 
 -- Public order lookup returns both amounts plus currency so the buyer's order
 -- page can show the exact amount due in the currency the order was created in.
-create or replace function public.get_public_order(p_order_number text)
+-- The RETURNS TABLE shape changes, which CREATE OR REPLACE FUNCTION cannot
+-- do, so drop and recreate (same pattern as 0009).
+drop function if exists public.get_public_order(text);
+
+create function public.get_public_order(p_order_number text)
 returns table (
   order_id uuid,
   order_number text,

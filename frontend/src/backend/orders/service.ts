@@ -64,19 +64,11 @@ export async function createOrder(
   }
 
   if (existingBuyer) {
-    const { data: updatedBuyer, error: updateBuyerError } = await supabase
-      .from('buyers')
-      .update({ name: input.name, mobile: input.mobile })
-      .eq('id', existingBuyer.id)
-      .select('id,name,email,mobile,created_at,updated_at')
-      .single();
-
-    if (updateBuyerError) {
-      logError('Order create: buyer update failed', { code: updateBuyerError.code });
-      return { status: 'error' };
-    }
-
-    buyer = updatedBuyer as Buyer;
+    // Never rewrite an existing buyer's identity from an unverified
+    // checkout: anyone can submit an order with someone else's email.
+    // The order snapshots the submitted name/mobile instead, and the
+    // watermark is generated from that snapshot.
+    buyer = existingBuyer as Buyer;
   } else {
     const { data: createdBuyer, error: createBuyerError } = await supabase
       .from('buyers')
@@ -105,6 +97,8 @@ export async function createOrder(
         amount_usd_cents: isUsd ? ebook.price_usd_cents : null,
         currency: input.currency,
         status: 'pending_payment',
+        buyer_name_snapshot: input.name,
+        buyer_mobile_snapshot: input.mobile,
       })
       .select('id,order_number,ebook_id,buyer_id,amount_pkr,amount_usd_cents,currency,status,created_at,updated_at')
       .single();

@@ -21,6 +21,7 @@ export async function prepareDeliveryAction(
 ): Promise<DeliveryActionState> {
   const parsed = acknowledgeDeliverySchema.safeParse({
     orderNumber: formData.get('orderNumber'),
+    buyerEmail: formData.get('buyerEmail'),
     acknowledged: formData.get('acknowledged'),
   });
 
@@ -67,6 +68,20 @@ export async function prepareDeliveryAction(
     return {
       status: 'error',
       message: 'We could not find this order. Check the order number and try again.',
+    };
+  }
+
+  // Second factor: the order number alone must not let a stranger burn
+  // the buyer's one-time download issuance. The email must match the
+  // email the order was placed with.
+  if (
+    lookup.buyer.email.toLowerCase() !==
+    parsed.data.buyerEmail.trim().toLowerCase()
+  ) {
+    return {
+      status: 'error',
+      message:
+        'This email does not match the email used for this order. Enter the checkout email and try again.',
     };
   }
 

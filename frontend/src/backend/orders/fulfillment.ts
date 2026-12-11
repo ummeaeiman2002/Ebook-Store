@@ -54,7 +54,7 @@ export async function prepareBuyerDelivery(
 ): Promise<PrepareDeliveryResult> {
   const { data: order, error: orderError } = await supabase
     .from('orders')
-    .select('id,status,ebook_id,buyer_id')
+    .select('id,status,ebook_id,buyer_id,buyer_name_snapshot,buyer_mobile_snapshot')
     .eq('id', orderId)
     .maybeSingle();
 
@@ -97,10 +97,13 @@ export async function prepareBuyerDelivery(
     return { status: 'error' };
   }
 
+  // The watermark identity comes from the checkout snapshot on the order,
+  // so a later order placed with the same email can never rewrite the
+  // name/mobile printed on this buyer's copy.
   const parsedBuyer = buyerInputSchema.safeParse({
-    name: buyer.name,
+    name: order.buyer_name_snapshot ?? buyer.name,
     email: buyer.email,
-    mobile: buyer.mobile,
+    mobile: order.buyer_mobile_snapshot ?? buyer.mobile,
   });
 
   if (!parsedBuyer.success) {
@@ -213,7 +216,26 @@ export async function prepareBuyerDelivery(
   // Buyer self-service issuance is allowed only once per purchase. The
   // download_issued_at flag survives retention cleanup of expired link
   // rows, so expired links can never be self-renewed (constitution §6).
+  // Claim the flag with a single conditional update so two concurrent
+  // requests cannot both pass the check.
   if (purchase.download_issued_at) {
+    return { status: 'link-already-issued' };
+  }
+
+  const { data: claimed, error: claimError } = await supabase
+    .from('purchases')
+    .update({ download_issued_at: new Date().toISOString() })
+    .eq('id', purchase.id)
+    .is('download_issued_at', null)
+    .select('id')
+    .maybeSingle();
+
+  if (claimError) {
+    logError('Delivery: issuance claim failed', { code: claimError.code });
+    return { status: 'error' };
+  }
+
+  if (!claimed) {
     return { status: 'link-already-issued' };
   }
 
@@ -223,6 +245,11 @@ export async function prepareBuyerDelivery(
   });
 
   if (issued.status !== 'ok') {
+    // Release the claim so the buyer can retry after a transient failure.
+    await supabase
+      .from('purchases')
+      .update({ download_issued_at: null })
+      .eq('id', purchase.id);
     return { status: 'error' };
   }
 

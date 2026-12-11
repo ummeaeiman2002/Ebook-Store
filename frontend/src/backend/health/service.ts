@@ -15,8 +15,10 @@ export type HealthResult = {
 
 export async function getHealth(): Promise<HealthResult> {
   const checkedAt = new Date().toISOString();
+  // Both payment routes must be configured for a green light: an
+  // OR-check would report healthy while USD card checkout is broken.
   const payments =
-    getManualPaymentConfig('PKR') || getPolarConfig()
+    getManualPaymentConfig('PKR') && getPolarConfig()
       ? 'configured'
       : 'unconfigured';
   const supabase = createSupabaseServiceRoleClient();

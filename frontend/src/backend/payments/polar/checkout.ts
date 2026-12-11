@@ -16,6 +16,7 @@ type CheckoutOrderRow = {
   status: OrderStatus;
   amount_usd_cents: number | null;
   currency: string;
+  created_at: string;
   polar_checkout_id: string | null;
   polar_checkout_url: string | null;
   polar_checkout_expires_at: string | null;
@@ -36,16 +37,24 @@ export type EnsurePolarCheckoutResult =
   | { status: 'not-payable' }
   | { status: 'error' };
 
+const PENDING_ORDER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
 function checkoutStillValid(row: CheckoutOrderRow): boolean {
   if (!row.polar_checkout_id || !row.polar_checkout_url) {
     return false;
   }
 
-  if (!row.polar_checkout_expires_at) {
-    return true;
+  if (row.polar_checkout_expires_at) {
+    return new Date(row.polar_checkout_expires_at).getTime() > Date.now();
   }
 
-  return new Date(row.polar_checkout_expires_at).getTime() > Date.now();
+  // A missing expiry must not make a checkout valid forever: fall back
+  // to the pending-order TTL from creation.
+  return Date.now() - new Date(row.created_at).getTime() < PENDING_ORDER_TTL_MS;
+}
+
+function orderExpired(row: CheckoutOrderRow): boolean {
+  return Date.now() - new Date(row.created_at).getTime() >= PENDING_ORDER_TTL_MS;
 }
 
 /**
@@ -73,7 +82,7 @@ export async function ensurePolarCheckoutForOrder(
   const { data, error } = await supabase
     .from('orders')
     .select(
-      'id,order_number,status,amount_usd_cents,currency,polar_checkout_id,polar_checkout_url,polar_checkout_expires_at,buyer:buyers(id,email),ebook:ebooks(id,title,polar_product_id,polar_price_id,polar_price_amount_cents)',
+      'id,order_number,status,amount_usd_cents,currency,created_at,polar_checkout_id,polar_checkout_url,polar_checkout_expires_at,buyer:buyers(id,email),ebook:ebooks(id,title,polar_product_id,polar_price_id,polar_price_amount_cents)',
     )
     .eq('order_number', normalized)
     .maybeSingle();
@@ -96,6 +105,12 @@ export async function ensurePolarCheckoutForOrder(
     !order.buyer ||
     !order.ebook
   ) {
+    return { status: 'not-payable' };
+  }
+
+  // Pending orders expire after 7 days so an old order cannot be paid
+  // forever at a stale snapshot price. The buyer places a fresh order.
+  if (orderExpired(order)) {
     return { status: 'not-payable' };
   }
 

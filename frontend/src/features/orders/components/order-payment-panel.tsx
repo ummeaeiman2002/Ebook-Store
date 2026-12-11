@@ -192,6 +192,31 @@ export function OrderPaymentPanel({
         <input type="hidden" name="orderNumber" value={orderNumber} />
 
         <div className="space-y-2">
+          <Label htmlFor="buyerEmail">Your checkout email</Label>
+          <Input
+            id="buyerEmail"
+            name="buyerEmail"
+            type="email"
+            required
+            maxLength={254}
+            placeholder="you@example.com"
+            aria-invalid={Boolean(
+              state.status === 'field-error' && state.fieldErrors.buyerEmail,
+            )}
+          />
+          {state.status === 'field-error' && state.fieldErrors.buyerEmail ? (
+            <p className="text-xs text-destructive">
+              {state.fieldErrors.buyerEmail}
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Enter the email address you used at checkout. This confirms the
+              order is yours.
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-2">
           <Label htmlFor="paymentMethod">Payment method</Label>
           <Select
             id="paymentMethod"

@@ -5,6 +5,7 @@ import { AlertCircle, Download, ShieldCheck } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   prepareDeliveryAction,
@@ -94,6 +95,22 @@ export function OrderDeliveryPanel({
             <dd className="font-medium">{buyerMobile}</dd>
           </div>
         </dl>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="buyerEmail">Your checkout email</Label>
+        <Input
+          id="buyerEmail"
+          name="buyerEmail"
+          type="email"
+          required
+          maxLength={254}
+          placeholder="you@example.com"
+        />
+        <p className="text-xs text-muted-foreground">
+          Enter the email address you used at checkout. This confirms the
+          order is yours before your download is prepared.
+        </p>
       </div>
 
       {alreadyAcknowledged ? (
