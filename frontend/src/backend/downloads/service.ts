@@ -61,6 +61,49 @@ export async function issueDownloadLink(
   return { status: 'ok', token, expiresAt };
 }
 
+/**
+ * Revokes every still-active download link across all purchases of an
+ * order (bundle orders have one purchase per ebook). Used when an
+ * order is refunded.
+ */
+export async function revokeOrderDownloadLinks(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<{ ok: boolean }> {
+  const { data: purchases, error: purchasesError } = await supabase
+    .from('purchases')
+    .select('id')
+    .eq('order_id', orderId);
+
+  if (purchasesError) {
+    logError('Order download link revoke: purchase lookup failed', {
+      code: purchasesError.code,
+    });
+    return { ok: false };
+  }
+
+  const purchaseIds = ((purchases ?? []) as { id: string }[]).map(
+    (purchase) => purchase.id,
+  );
+
+  if (purchaseIds.length === 0) {
+    return { ok: true };
+  }
+
+  const { error } = await supabase
+    .from('download_links')
+    .update({ revoked_at: new Date().toISOString() })
+    .in('purchase_id', purchaseIds)
+    .is('revoked_at', null);
+
+  if (error) {
+    logError('Order download link revoke failed', { code: error.code });
+    return { ok: false };
+  }
+
+  return { ok: true };
+}
+
 export async function revokeActiveDownloadLinks(
   supabase: SupabaseClient,
   purchaseId: string,

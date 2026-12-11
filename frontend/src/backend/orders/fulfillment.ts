@@ -34,11 +34,13 @@ const PURCHASE_FIELDS =
 async function loadPurchase(
   supabase: SupabaseClient,
   orderId: string,
+  ebookId: string,
 ): Promise<PurchaseRow | null> {
   const { data, error } = await supabase
     .from('purchases')
     .select(PURCHASE_FIELDS)
     .eq('order_id', orderId)
+    .eq('ebook_id', ebookId)
     .maybeSingle();
 
   if (error) {
@@ -49,14 +51,21 @@ async function loadPurchase(
   return (data as PurchaseRow | null) ?? null;
 }
 
+/**
+ * Prepares one ebook's personalized PDF and issues its one-time
+ * download link. Bundle orders require ebookId naming one of the
+ * order's items; each item unlocks on its own release date and the
+ * one-time issuance claim is per (order, ebook) purchase.
+ */
 export async function prepareBuyerDelivery(
   supabase: SupabaseClient,
   orderId: string,
+  ebookId?: string,
 ): Promise<PrepareDeliveryResult> {
   const { data: order, error: orderError } = await supabase
     .from('orders')
     .select(
-      'id,order_number,status,ebook_id,buyer_id,buyer_name_snapshot,buyer_mobile_snapshot,created_at',
+      'id,order_number,status,ebook_id,bundle_id,buyer_id,buyer_name_snapshot,buyer_mobile_snapshot,created_at',
     )
     .eq('id', orderId)
     .maybeSingle();
@@ -74,6 +83,41 @@ export async function prepareBuyerDelivery(
     return { status: 'not-paid' };
   }
 
+  // Resolve which ebook this delivery is for. A bundle order only
+  // delivers ebooks listed in its order_items; a single-ebook order
+  // only delivers its own ebook.
+  let targetEbookId: string;
+
+  if (order.bundle_id) {
+    if (!ebookId) {
+      return { status: 'not-found' };
+    }
+
+    const { data: item, error: itemError } = await supabase
+      .from('order_items')
+      .select('ebook_id')
+      .eq('order_id', order.id)
+      .eq('ebook_id', ebookId)
+      .maybeSingle();
+
+    if (itemError) {
+      logError('Delivery: order item lookup failed', { code: itemError.code });
+      return { status: 'error' };
+    }
+
+    if (!item) {
+      return { status: 'not-found' };
+    }
+
+    targetEbookId = ebookId;
+  } else {
+    if (!order.ebook_id || (ebookId && ebookId !== order.ebook_id)) {
+      return { status: 'not-found' };
+    }
+
+    targetEbookId = order.ebook_id;
+  }
+
   const [{ data: buyer, error: buyerError }, { data: ebook, error: ebookError }] =
     await Promise.all([
       supabase
@@ -84,7 +128,7 @@ export async function prepareBuyerDelivery(
       supabase
         .from('ebooks')
         .select('title,pdf_path,release_at')
-        .eq('id', order.ebook_id)
+        .eq('id', targetEbookId)
         .maybeSingle(),
     ]);
 
@@ -125,7 +169,7 @@ export async function prepareBuyerDelivery(
     return { status: 'error' };
   }
 
-  let purchase = await loadPurchase(supabase, order.id);
+  let purchase = await loadPurchase(supabase, order.id, targetEbookId);
 
   if (!purchase) {
     const acknowledgedAt = new Date().toISOString();
@@ -133,7 +177,7 @@ export async function prepareBuyerDelivery(
       .from('purchases')
       .insert({
         order_id: order.id,
-        ebook_id: order.ebook_id,
+        ebook_id: targetEbookId,
         buyer_id: order.buyer_id,
         pdf_status: 'pending',
         watermark_acknowledged_at: acknowledgedAt,
@@ -149,7 +193,7 @@ export async function prepareBuyerDelivery(
         return { status: 'error' };
       }
 
-      purchase = await loadPurchase(supabase, order.id);
+      purchase = await loadPurchase(supabase, order.id, targetEbookId);
     } else {
       purchase = created as PurchaseRow;
     }
@@ -186,7 +230,7 @@ export async function prepareBuyerDelivery(
     const generated = await generatePersonalizedPdf({
       supabase,
       purchaseId: purchase.id,
-      ebookId: order.ebook_id,
+      ebookId: targetEbookId,
       buyerName: parsedBuyer.data.name,
       buyerMobile: parsedBuyer.data.mobile,
       buyerEmail: parsedBuyer.data.email,

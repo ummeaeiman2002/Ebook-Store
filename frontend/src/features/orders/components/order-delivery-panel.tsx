@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useId } from 'react';
 import { AlertCircle, Download, ShieldCheck } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -20,6 +20,10 @@ type OrderDeliveryPanelProps = {
   buyerMobile: string;
   buyerEmail: string;
   alreadyAcknowledged: boolean;
+  /** Set on bundle orders: which included ebook this panel unlocks. */
+  ebookId?: string;
+  /** Title shown in the unlock button on bundle orders. */
+  ebookTitle?: string;
 };
 
 export function OrderDeliveryPanel({
@@ -28,11 +32,16 @@ export function OrderDeliveryPanel({
   buyerMobile,
   buyerEmail,
   alreadyAcknowledged,
+  ebookId,
+  ebookTitle,
 }: OrderDeliveryPanelProps) {
   const [state, formAction, pending] = useActionState(
     prepareDeliveryAction,
     initialState,
   );
+  // Bundle order pages render one panel per ebook; ids must stay unique.
+  const emailInputId = useId();
+  const acknowledgedInputId = useId();
 
   if (state.status === 'success') {
     return (
@@ -72,6 +81,9 @@ export function OrderDeliveryPanel({
   return (
     <form action={formAction} className="space-y-4">
       <input type="hidden" name="orderNumber" value={orderNumber} />
+      {ebookId ? (
+        <input type="hidden" name="ebookId" value={ebookId} />
+      ) : null}
 
       {state.status === 'error' && (
         <Alert variant="destructive">
@@ -105,9 +117,9 @@ export function OrderDeliveryPanel({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="buyerEmail">Your checkout email</Label>
+        <Label htmlFor={emailInputId}>Your checkout email</Label>
         <Input
-          id="buyerEmail"
+          id={emailInputId}
           name="buyerEmail"
           type="email"
           required
@@ -125,14 +137,14 @@ export function OrderDeliveryPanel({
       ) : (
         <div className="flex items-start gap-2">
           <input
-            id="acknowledged"
+            id={acknowledgedInputId}
             name="acknowledged"
             type="checkbox"
             required
             className="mt-0.5 size-4 shrink-0 accent-primary"
           />
           <Label
-            htmlFor="acknowledged"
+            htmlFor={acknowledgedInputId}
             className="font-normal leading-snug text-muted-foreground"
           >
             I understand and agree that my mobile number and email
@@ -142,7 +154,11 @@ export function OrderDeliveryPanel({
       )}
 
       <Button type="submit" disabled={pending}>
-        {pending ? 'Unlocking your ebook...' : 'Unlock Your Ebook'}
+        {pending
+          ? 'Unlocking your ebook...'
+          : ebookTitle
+            ? `Unlock ${ebookTitle}`
+            : 'Unlock Your Ebook'}
       </Button>
       <p className="text-xs text-muted-foreground">
         Confirm your mobile number and email address above first. They

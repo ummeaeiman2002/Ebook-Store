@@ -4,8 +4,7 @@ import { ORDER_STATUSES } from '@/features/orders/constants';
 
 export const orderStatusSchema = z.enum(ORDER_STATUSES);
 
-export const createOrderSchema = z.object({
-  ebookId: z.string().uuid('Invalid ebook.'),
+const buyerFields = {
   name: z
     .string()
     .trim()
@@ -22,9 +21,21 @@ export const createOrderSchema = z.object({
     .trim()
     .min(1, 'Enter your mobile number.')
     .regex(/^[0-9+\-\s()]{7,20}$/, 'Enter a valid mobile number.'),
+};
+
+export const createOrderSchema = z.object({
+  ebookId: z.string().uuid('Invalid ebook.'),
+  ...buyerFields,
 });
 
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
+
+export const createBundleOrderSchema = z.object({
+  bundleId: z.string().uuid('Invalid bundle.'),
+  ...buyerFields,
+});
+
+export type CreateBundleOrderInput = z.infer<typeof createBundleOrderSchema>;
 
 export const orderNumberSchema = z
   .string()

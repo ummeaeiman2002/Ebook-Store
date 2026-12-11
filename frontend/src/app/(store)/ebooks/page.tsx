@@ -14,7 +14,9 @@ import {
 } from "@/components/ui/card";
 import { CatalogPagination } from "@/features/ebooks/components/catalog-pagination";
 import { EbookCard } from "@/features/ebooks/components/ebook-card";
+import { BundleCard } from "@/features/bundles/components/bundle-card";
 import { getPublishedEbooks } from "@/backend/ebooks/queries";
+import { getPublishedBundles } from "@/backend/bundles/queries";
 import { getRatingSummaries } from "@/backend/reviews/service";
 import { createSupabaseServerClient } from "@/backend/supabase/server";
 import { resolveStoreCurrency } from "@/backend/currency/resolver";
@@ -31,10 +33,21 @@ type EbooksPageProps = {
 
 export default async function EbooksPage({ searchParams }: EbooksPageProps) {
   const params = await searchParams;
-  const [{ currency, country }, result] = await Promise.all([
+  const [{ currency, country }, result, bundles] = await Promise.all([
     resolveStoreCurrency(),
     getPublishedEbooks(params.page),
+    getPublishedBundles(),
   ]);
+
+  const bundleCards = await Promise.all(
+    bundles.map(async (bundle) => ({
+      bundle,
+      localPrice:
+        currency === "USD" && bundle.price_usd_cents !== null
+          ? await buildLocalPriceDisplay(bundle.price_usd_cents, country)
+          : null,
+    })),
+  );
 
   const ratingClient =
     result.status === "ok" ? await createSupabaseServerClient() : null;
@@ -127,6 +140,31 @@ export default async function EbooksPage({ searchParams }: EbooksPageProps) {
             </p>
           </CardContent>
         </Card>
+      )}
+
+      {bundleCards.length > 0 && result.status === "ok" && result.page === 1 && (
+        <section aria-labelledby="bundles-heading" className="mt-10">
+          <div className="space-y-1">
+            <h2 id="bundles-heading" className="text-2xl font-semibold tracking-tight">
+              Bundles
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Buy several ebooks together and save versus buying them one
+              by one.
+            </p>
+          </div>
+          <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {bundleCards.map(({ bundle, localPrice }, index) => (
+              <BundleCard
+                key={bundle.id}
+                bundle={bundle}
+                currency={currency}
+                localPrice={localPrice}
+                priority={index < 3}
+              />
+            ))}
+          </div>
+        </section>
       )}
 
       {result.status === "ok" && result.total > 0 && (

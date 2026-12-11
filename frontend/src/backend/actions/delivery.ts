@@ -4,7 +4,7 @@ import { headers } from 'next/headers';
 
 import { getClientKey } from '@/backend/http/client-ip';
 import { prepareBuyerDelivery } from '@/backend/orders/fulfillment';
-import { getOrderByNumber } from '@/backend/orders/queries';
+import { getOrderByNumber, getOrderItems } from '@/backend/orders/queries';
 import { acknowledgeDeliverySchema } from '@/backend/orders/validation';
 import { rateLimit } from '@/backend/rate-limit/memory';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
@@ -35,10 +35,17 @@ export async function prepareDeliveryAction(
   }
 
   const orderNumber = parsed.data.orderNumber.toUpperCase();
+  // Bundle orders unlock one ebook at a time; the panel sends the
+  // ebook id and membership is verified against the order below.
+  const ebookIdRaw = formData.get('ebookId');
+  const ebookId =
+    typeof ebookIdRaw === 'string' && ebookIdRaw.trim()
+      ? ebookIdRaw.trim()
+      : undefined;
   const requestHeaders = await headers();
   const clientKey = getClientKey(requestHeaders);
 
-  const ipLimit = rateLimit(`delivery:ip:${clientKey}`, 10, 10 * 60 * 1000);
+  const ipLimit = rateLimit(`delivery:ip:${clientKey}`, 20, 10 * 60 * 1000);
   if (!ipLimit.ok) {
     return {
       status: 'error',
@@ -47,7 +54,7 @@ export async function prepareDeliveryAction(
   }
 
   const orderLimit = rateLimit(
-    `delivery:order:${orderNumber}`,
+    `delivery:order:${orderNumber}:${ebookId ?? ''}`,
     5,
     10 * 60 * 1000,
   );
@@ -92,6 +99,24 @@ export async function prepareDeliveryAction(
     };
   }
 
+  if (lookup.bundle) {
+    if (!ebookId) {
+      return {
+        status: 'error',
+        message: 'Choose which ebook to unlock and try again.',
+      };
+    }
+
+    const items = await getOrderItems(lookup.order.id);
+
+    if (!items.some((item) => item.ebookId === ebookId)) {
+      return {
+        status: 'error',
+        message: 'This ebook is not part of this order.',
+      };
+    }
+  }
+
   const supabase = createSupabaseServiceRoleClient();
 
   if (!supabase) {
@@ -101,7 +126,7 @@ export async function prepareDeliveryAction(
     };
   }
 
-  const result = await prepareBuyerDelivery(supabase, lookup.order.id);
+  const result = await prepareBuyerDelivery(supabase, lookup.order.id, ebookId);
 
   switch (result.status) {
     case 'ok':

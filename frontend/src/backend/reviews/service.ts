@@ -40,8 +40,10 @@ function defaultDisplayName(name: string): string {
 /**
  * Verified-buyer review submission. The order number plus the
  * checkout email must match a paid (not refunded) order for this
- * ebook — the same second-factor pattern as delivery. One review
- * per order; resubmitting edits it and sends it back to moderation.
+ * ebook — the same second-factor pattern as delivery. A bundle
+ * order qualifies for every ebook in its order_items. One review
+ * per (order, ebook); resubmitting edits it and sends it back to
+ * moderation.
  */
 export async function submitReview(
   supabase: SupabaseClient,
@@ -67,8 +69,30 @@ export async function submitReview(
     return { status: 'not-paid' };
   }
 
-  if (lookup.ebook.id !== input.ebookId) {
-    return { status: 'wrong-ebook' };
+  if (lookup.ebook?.id !== input.ebookId) {
+    // Bundle orders have no single ebook: the reviewed ebook must be
+    // one of the order's items.
+    if (!lookup.bundle) {
+      return { status: 'wrong-ebook' };
+    }
+
+    const { data: item, error: itemError } = await supabase
+      .from('order_items')
+      .select('ebook_id')
+      .eq('order_id', lookup.order.id)
+      .eq('ebook_id', input.ebookId)
+      .maybeSingle();
+
+    if (itemError) {
+      logError('Review submit: order item lookup failed', {
+        code: itemError.code,
+      });
+      return { status: 'error' };
+    }
+
+    if (!item) {
+      return { status: 'wrong-ebook' };
+    }
   }
 
   const { data: orderRow, error: orderError } = await supabase
@@ -95,6 +119,7 @@ export async function submitReview(
     .from('reviews')
     .select('id')
     .eq('order_id', lookup.order.id)
+    .eq('ebook_id', input.ebookId)
     .maybeSingle();
 
   if (existingError) {

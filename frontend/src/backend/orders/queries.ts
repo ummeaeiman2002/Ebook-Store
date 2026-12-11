@@ -55,6 +55,12 @@ export type PublicOrderEbook = {
   release_at: string | null;
 };
 
+export type PublicOrderBundle = {
+  id: string;
+  name: string;
+  slug: string;
+};
+
 export type PublicOrderBuyer = {
   name: string;
   email: string;
@@ -80,7 +86,10 @@ export type OrderLookupResult =
   | {
       status: 'ok';
       order: PublicOrder;
-      ebook: PublicOrderEbook;
+      /** Null for bundle orders. */
+      ebook: PublicOrderEbook | null;
+      /** Set for bundle orders; null for single-ebook orders. */
+      bundle: PublicOrderBundle | null;
       buyer: PublicOrderBuyer;
       delivery: OrderDelivery;
       manualPayment: PublicManualPayment | null;
@@ -97,9 +106,9 @@ type PublicOrderRow = {
   amount_usd_cents: number | null;
   currency: string;
   order_created_at: string;
-  ebook_id: string;
-  ebook_title: string;
-  ebook_slug: string;
+  ebook_id: string | null;
+  ebook_title: string | null;
+  ebook_slug: string | null;
   buyer_name: string;
   buyer_email: string;
   buyer_mobile: string;
@@ -121,6 +130,9 @@ type PublicOrderRow = {
   order_amount_before_discount_usd_cents: number | null;
   order_discount_amount_pkr: number | null;
   order_discount_amount_usd_cents: number | null;
+  bundle_id: string | null;
+  bundle_name: string | null;
+  bundle_slug: string | null;
 };
 
 function parseManualPaymentStatus(
@@ -165,6 +177,13 @@ export const getOrderByNumber = cache(
       return { status: 'not-found' };
     }
 
+    if (!row.ebook_id && !row.bundle_id) {
+      logError('Public order lookup returned an order with no product', {
+        orderNumber: normalized,
+      });
+      return { status: 'error' };
+    }
+
     const currency = parseStoreCurrency(row.currency);
 
     if (!currency) {
@@ -194,12 +213,23 @@ export const getOrderByNumber = cache(
         discount_amount_pkr: row.order_discount_amount_pkr,
         discount_amount_usd_cents: row.order_discount_amount_usd_cents,
       },
-      ebook: {
-        id: row.ebook_id,
-        title: row.ebook_title,
-        slug: row.ebook_slug,
-        release_at: row.ebook_release_at,
-      },
+      ebook:
+        row.ebook_id && row.ebook_title && row.ebook_slug
+          ? {
+              id: row.ebook_id,
+              title: row.ebook_title,
+              slug: row.ebook_slug,
+              release_at: row.ebook_release_at,
+            }
+          : null,
+      bundle:
+        row.bundle_id && row.bundle_name && row.bundle_slug
+          ? {
+              id: row.bundle_id,
+              name: row.bundle_name,
+              slug: row.bundle_slug,
+            }
+          : null,
       buyer: {
         name: row.buyer_name,
         email: row.buyer_email,
@@ -234,8 +264,130 @@ export const getOrderByNumber = cache(
   },
 );
 
+export type OrderItemDelivery = {
+  ebookId: string;
+  title: string;
+  slug: string;
+  /** The ebook's current release moment (items follow this date). */
+  release_at: string | null;
+  /** Pre-order state captured when the bundle order was placed. */
+  is_preorder: boolean;
+  release_at_snapshot: string | null;
+  delivery: OrderDelivery;
+};
+
+type OrderItemRow = {
+  ebook_id: string;
+  is_preorder: boolean;
+  release_at_snapshot: string | null;
+  ebook: { title: string; slug: string; release_at: string | null } | null;
+};
+
+type ItemPurchaseRow = {
+  id: string;
+  ebook_id: string;
+  pdf_status: PdfStatus;
+  watermark_acknowledged_at: string | null;
+  download_issued_at: string | null;
+};
+
+/**
+ * Per-ebook delivery state for a bundle order, fetched server-side
+ * with the service role (the order page is already rate limited and
+ * delivery still requires the checkout email as a second factor).
+ */
+export async function getOrderItems(
+  orderId: string,
+): Promise<OrderItemDelivery[]> {
+  const supabase = createSupabaseServiceRoleClient();
+
+  if (!supabase) {
+    return [];
+  }
+
+  const { data: itemRows, error: itemsError } = await supabase
+    .from('order_items')
+    .select(
+      'ebook_id,is_preorder,release_at_snapshot,ebook:ebooks(title,slug,release_at)',
+    )
+    .eq('order_id', orderId);
+
+  if (itemsError) {
+    logError('Order items lookup failed', { code: itemsError.code });
+    return [];
+  }
+
+  const items = (itemRows ?? []) as unknown as OrderItemRow[];
+
+  if (items.length === 0) {
+    return [];
+  }
+
+  const { data: purchaseRows, error: purchasesError } = await supabase
+    .from('purchases')
+    .select(
+      'id,ebook_id,pdf_status,watermark_acknowledged_at,download_issued_at',
+    )
+    .eq('order_id', orderId);
+
+  if (purchasesError) {
+    logError('Order item purchases lookup failed', {
+      code: purchasesError.code,
+    });
+  }
+
+  const purchases = (purchaseRows ?? []) as ItemPurchaseRow[];
+  const purchaseByEbook = new Map(purchases.map((p) => [p.ebook_id, p]));
+
+  const activeByPurchase = new Map<string, boolean>();
+
+  if (purchases.length > 0) {
+    const { data: linkRows, error: linksError } = await supabase
+      .from('download_links')
+      .select('purchase_id')
+      .in(
+        'purchase_id',
+        purchases.map((p) => p.id),
+      )
+      .is('revoked_at', null)
+      .gt('expires_at', new Date().toISOString());
+
+    if (linksError) {
+      logError('Order item links lookup failed', { code: linksError.code });
+    }
+
+    for (const link of (linkRows ?? []) as { purchase_id: string }[]) {
+      activeByPurchase.set(link.purchase_id, true);
+    }
+  }
+
+  return items
+    .filter((item) => item.ebook)
+    .map((item) => {
+      const purchase = purchaseByEbook.get(item.ebook_id) ?? null;
+
+      return {
+        ebookId: item.ebook_id,
+        title: item.ebook?.title ?? 'Ebook',
+        slug: item.ebook?.slug ?? '',
+        release_at: item.ebook?.release_at ?? null,
+        is_preorder: item.is_preorder,
+        release_at_snapshot: item.release_at_snapshot,
+        delivery: {
+          purchaseId: purchase?.id ?? null,
+          pdfStatus: purchase?.pdf_status ?? null,
+          acknowledgedAt: purchase?.watermark_acknowledged_at ?? null,
+          hasDownloadLink: Boolean(purchase?.download_issued_at),
+          hasActiveDownloadLink: purchase
+            ? (activeByPurchase.get(purchase.id) ?? false)
+            : false,
+        },
+      };
+    });
+}
+
 const ADMIN_ORDER_LIST_FIELDS =
-  'id,order_number,amount_pkr,amount_usd_cents,currency,status,created_at,buyer:buyers(name,email),ebook:ebooks(title,slug),manual_payment_submissions(status)';
+  'id,order_number,amount_pkr,amount_usd_cents,currency,status,created_at,buyer:buyers(name,email),ebook:ebooks(title,slug),bundle:bundles(name,slug),manual_payment_submissions(status)';
 
 export type AdminOrderListItem = {
   id: string;
@@ -247,6 +399,7 @@ export type AdminOrderListItem = {
   created_at: string;
   buyer: { name: string; email: string } | null;
   ebook: { title: string; slug: string } | null;
+  bundle: { name: string; slug: string } | null;
   manual_payment_submissions: { status: string }[] | null;
 };
 
@@ -339,11 +492,35 @@ export type AdminManualPayment = ManualPaymentSubmission & {
   screenshotUrl: string | null;
 };
 
+export type AdminOrderPurchase = {
+  id: string;
+  order_id: string;
+  ebook_id: string;
+  pdf_status: PdfStatus;
+  pdf_path: string | null;
+  watermark_acknowledged_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdminOrderItem = {
+  ebookId: string;
+  title: string;
+  slug: string;
+  /** The ebook's current release moment. */
+  release_at: string | null;
+  is_preorder: boolean;
+  release_at_snapshot: string | null;
+  purchase: AdminOrderPurchase | null;
+  links: SafeDownloadLink[];
+};
+
 export type AdminOrderDetail = {
   order: {
     id: string;
     order_number: string;
-    ebook_id: string;
+    ebook_id: string | null;
+    bundle_id: string | null;
     buyer_id: string;
     amount_pkr: number | null;
     amount_usd_cents: number | null;
@@ -366,17 +543,14 @@ export type AdminOrderDetail = {
       slug: string;
       release_at: string | null;
     } | null;
+    bundle: {
+      id: string;
+      name: string;
+      slug: string;
+    } | null;
   };
-  purchase: {
-    id: string;
-    order_id: string;
-    pdf_status: PdfStatus;
-    pdf_path: string | null;
-    watermark_acknowledged_at: string | null;
-    created_at: string;
-    updated_at: string;
-  } | null;
-  links: SafeDownloadLink[];
+  /** One entry per ebook in the order (one for single-ebook orders). */
+  items: AdminOrderItem[];
   manualPayments: AdminManualPayment[];
   audits: AdminAuditLog[];
 };
@@ -399,7 +573,7 @@ export async function getAdminOrderDetail(
   const { data: order, error: orderError } = await supabase
     .from('orders')
     .select(
-      'id,order_number,ebook_id,buyer_id,amount_pkr,amount_usd_cents,currency,is_preorder,release_at_snapshot,status,created_at,updated_at,buyer:buyers(id,name,email,mobile,created_at),ebook:ebooks(id,title,slug,release_at)',
+      'id,order_number,ebook_id,bundle_id,buyer_id,amount_pkr,amount_usd_cents,currency,is_preorder,release_at_snapshot,status,created_at,updated_at,buyer:buyers(id,name,email,mobile,created_at),ebook:ebooks(id,title,slug,release_at),bundle:bundles(id,name,slug)',
     )
     .eq('id', orderId)
     .maybeSingle();
@@ -415,13 +589,13 @@ export async function getAdminOrderDetail(
     return { status: 'not-found' };
   }
 
-  const { data: purchase, error: purchaseError } = await supabase
+  const { data: purchaseRows, error: purchaseError } = await supabase
     .from('purchases')
     .select(
-      'id,order_id,pdf_status,pdf_path,watermark_acknowledged_at,created_at,updated_at',
+      'id,order_id,ebook_id,pdf_status,pdf_path,watermark_acknowledged_at,created_at,updated_at',
     )
     .eq('order_id', orderId)
-    .maybeSingle();
+    .order('created_at', { ascending: true });
 
   if (purchaseError) {
     logError('Admin purchase lookup failed', {
@@ -430,15 +604,21 @@ export async function getAdminOrderDetail(
     return { status: 'error' };
   }
 
-  let links: SafeDownloadLink[] = [];
+  const purchases = (purchaseRows ?? []) as unknown as AdminOrderPurchase[];
+  const purchaseByEbook = new Map(purchases.map((p) => [p.ebook_id, p]));
 
-  if (purchase) {
+  const linksByPurchase = new Map<string, SafeDownloadLink[]>();
+
+  if (purchases.length > 0) {
     const { data: linkRows, error: linkError } = await supabase
       .from('download_links')
       .select(
         'id,purchase_id,expires_at,revoked_at,created_by,last_used_at,downloaded_at,downloaded_ip,downloaded_user_agent,created_at',
       )
-      .eq('purchase_id', purchase.id)
+      .in(
+        'purchase_id',
+        purchases.map((p) => p.id),
+      )
       .order('created_at', { ascending: false });
 
     if (linkError) {
@@ -446,8 +626,70 @@ export async function getAdminOrderDetail(
         code: linkError.code,
       });
     } else {
-      links = (linkRows ?? []) as SafeDownloadLink[];
+      for (const link of (linkRows ?? []) as SafeDownloadLink[]) {
+        const list = linksByPurchase.get(link.purchase_id) ?? [];
+        list.push(link);
+        linksByPurchase.set(link.purchase_id, list);
+      }
     }
+  }
+
+  // Bundle orders list their order_items; single-ebook orders are
+  // presented as a one-item list so the admin page renders one shape.
+  const orderRow = order as unknown as AdminOrderDetail['order'];
+  let items: AdminOrderItem[] = [];
+
+  if (orderRow.bundle_id) {
+    const { data: itemRows, error: itemsError } = await supabase
+      .from('order_items')
+      .select(
+        'ebook_id,is_preorder,release_at_snapshot,ebook:ebooks(id,title,slug,release_at)',
+      )
+      .eq('order_id', orderId);
+
+    if (itemsError) {
+      logError('Admin order items lookup failed', { code: itemsError.code });
+    }
+
+    items = ((itemRows ?? []) as unknown as {
+      ebook_id: string;
+      is_preorder: boolean;
+      release_at_snapshot: string | null;
+      ebook: {
+        id: string;
+        title: string;
+        slug: string;
+        release_at: string | null;
+      } | null;
+    }[])
+      .filter((row) => row.ebook)
+      .map((row) => {
+        const purchase = purchaseByEbook.get(row.ebook_id) ?? null;
+        return {
+          ebookId: row.ebook_id,
+          title: row.ebook?.title ?? 'Ebook',
+          slug: row.ebook?.slug ?? '',
+          release_at: row.ebook?.release_at ?? null,
+          is_preorder: row.is_preorder,
+          release_at_snapshot: row.release_at_snapshot,
+          purchase,
+          links: purchase ? (linksByPurchase.get(purchase.id) ?? []) : [],
+        };
+      });
+  } else if (orderRow.ebook) {
+    const purchase = purchaseByEbook.get(orderRow.ebook.id) ?? null;
+    items = [
+      {
+        ebookId: orderRow.ebook.id,
+        title: orderRow.ebook.title,
+        slug: orderRow.ebook.slug,
+        release_at: orderRow.ebook.release_at,
+        is_preorder: orderRow.is_preorder,
+        release_at_snapshot: orderRow.release_at_snapshot,
+        purchase,
+        links: purchase ? (linksByPurchase.get(purchase.id) ?? []) : [],
+      },
+    ];
   }
 
   const { data: manualPaymentRows, error: manualPaymentError } = await supabase
@@ -487,7 +729,7 @@ export async function getAdminOrderDetail(
     ),
   );
 
-  const entityIds = purchase ? [order.id, purchase.id] : [order.id];
+  const entityIds = [order.id, ...purchases.map((p) => p.id)];
 
   const { data: auditRows, error: auditError } = await supabase
     .from('admin_audit_logs')
@@ -503,9 +745,8 @@ export async function getAdminOrderDetail(
   return {
     status: 'ok',
     detail: {
-      order: order as unknown as AdminOrderDetail['order'],
-      purchase: (purchase as unknown as AdminOrderDetail['purchase']) ?? null,
-      links,
+      order: orderRow,
+      items,
       manualPayments: manualPaymentsWithScreenshots,
       audits: (auditRows ?? []) as AdminAuditLog[],
     },

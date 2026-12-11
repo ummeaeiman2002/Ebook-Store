@@ -6,6 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 
 import { recordDiscountUse } from '@/backend/discounts/service';
+import { revokeOrderDownloadLinks } from '@/backend/downloads/service';
 import { logError, logWarn } from '@/backend/lib/logger';
 import type { OrderStatus } from '@/types/domain';
 
@@ -45,6 +46,8 @@ type OrderRow = {
   currency: string;
   polar_checkout_id: string | null;
   polar_order_id: string | null;
+  ebook_id: string | null;
+  bundle_id: string | null;
 };
 
 export type PolarWebhookResult =
@@ -168,7 +171,7 @@ function metadataString(
 }
 
 const ORDER_FIELDS =
-  'id,order_number,status,amount_usd_cents,currency,polar_checkout_id,polar_order_id';
+  'id,order_number,status,amount_usd_cents,currency,polar_checkout_id,polar_order_id,ebook_id,bundle_id';
 
 async function findOrder(
   supabase: SupabaseClient,
@@ -291,25 +294,12 @@ async function applyFullRefund(
     return { status: 'ok', action: 'duplicate' };
   }
 
-  // Revoke every still-active download link for this order's purchase.
-  const { data: purchase } = await supabase
-    .from('purchases')
-    .select('id')
-    .eq('order_id', order.id)
-    .maybeSingle();
+  // Revoke every still-active download link across all of this
+  // order's purchases (a bundle order has one purchase per ebook).
+  const revoked = await revokeOrderDownloadLinks(supabase, order.id);
 
-  if (purchase) {
-    const { error: revokeError } = await supabase
-      .from('download_links')
-      .update({ revoked_at: new Date().toISOString() })
-      .eq('purchase_id', (purchase as { id: string }).id)
-      .is('revoked_at', null);
-
-    if (revokeError) {
-      logError('Polar webhook: refund link revoke failed', {
-        code: revokeError.code,
-      });
-    }
+  if (!revoked.ok) {
+    logError('Polar webhook: refund link revoke failed');
   }
 
   const { error: auditError } = await supabase
@@ -479,6 +469,20 @@ export async function processPolarWebhook(
     polarOrder.checkout_id !== order.polar_checkout_id
   ) {
     return { status: 'invalid', reason: 'checkout mismatch' };
+  }
+
+  // Cross-check the product identity in metadata when present: a
+  // bundle checkout carries bundle_id, a single checkout ebook_id,
+  // and either must match the order it claims to pay for.
+  const metadataEbookId = metadataString(polarOrder.metadata, 'ebook_id');
+  const metadataBundleId = metadataString(polarOrder.metadata, 'bundle_id');
+
+  if (metadataEbookId && metadataEbookId !== order.ebook_id) {
+    return { status: 'invalid', reason: 'product mismatch' };
+  }
+
+  if (metadataBundleId && metadataBundleId !== order.bundle_id) {
+    return { status: 'invalid', reason: 'product mismatch' };
   }
 
   if (isRefundedOrderUpdate) {

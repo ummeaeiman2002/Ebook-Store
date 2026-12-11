@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   Library,
   LogOut,
+  Package,
   Percent,
   ReceiptText,
   Star,
@@ -24,6 +25,7 @@ import { cn } from "@/lib/utils";
 const adminNavigation = [
   { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/ebooks", label: "Ebooks", icon: Library },
+  { href: "/admin/bundles", label: "Bundles", icon: Package },
   { href: "/admin/orders", label: "Orders", icon: ReceiptText },
   { href: "/admin/buyers", label: "Buyers", icon: Users },
   { href: "/admin/downloads", label: "Downloads", icon: Download },

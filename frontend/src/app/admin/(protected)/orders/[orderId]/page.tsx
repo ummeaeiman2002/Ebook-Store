@@ -15,6 +15,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { formatDate } from '@/features/ebooks/format';
+import { isEbookPreorder } from '@/features/ebooks/price';
 import { formatOrderAmount } from '@/features/orders/format';
 import { LinkStatusBadge } from '@/features/downloads/components/link-status-badge';
 import { PdfStatusBadge } from '@/features/downloads/components/pdf-status-badge';
@@ -125,16 +126,23 @@ export default async function AdminOrderDetailPage({
     );
   }
 
-  const { order, purchase, links, manualPayments, audits } = result.detail;
+  const { order, items, manualPayments, audits } = result.detail;
 
-  const reissueBlockedReason =
-    order.status !== 'paid'
-      ? 'Payment is not confirmed. Download links are locked.'
-      : !purchase
-        ? null
-        : !purchase.watermark_acknowledged_at
-          ? 'Waiting for the buyer to acknowledge the watermark notice.'
-          : undefined;
+  function reissueBlockedReasonFor(item: (typeof items)[number]) {
+    if (order.status !== 'paid') {
+      return 'Payment is not confirmed. Download links are locked.';
+    }
+    if (item.release_at && isEbookPreorder(item)) {
+      return `This ebook is still on pre-order. Links unlock on ${formatDate(item.release_at)}.`;
+    }
+    if (!item.purchase) {
+      return null;
+    }
+    if (!item.purchase.watermark_acknowledged_at) {
+      return 'Waiting for the buyer to acknowledge the watermark notice.';
+    }
+    return undefined;
+  }
 
   return (
     <div className="space-y-6">
@@ -169,11 +177,21 @@ export default async function AdminOrderDetailPage({
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             <div className="flex items-start justify-between gap-3">
-              <span className="text-muted-foreground">Ebook</span>
+              <span className="text-muted-foreground">
+                {order.bundle ? 'Bundle' : 'Ebook'}
+              </span>
               <span className="text-right font-medium">
-                {order.ebook?.title ?? 'Unknown ebook'}
+                {order.bundle?.name ?? order.ebook?.title ?? 'Unknown ebook'}
               </span>
             </div>
+            {order.bundle && items.length > 0 ? (
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-muted-foreground">Included ebooks</span>
+                <span className="text-right font-medium">
+                  {items.map((item) => item.title).join(', ')}
+                </span>
+              </div>
+            ) : null}
             <div className="flex items-start justify-between gap-3">
               <span className="text-muted-foreground">Amount</span>
               <span className="font-medium">{formatOrderAmount(order)}</span>
@@ -371,116 +389,153 @@ export default async function AdminOrderDetailPage({
             Personalized PDF status and secure download links.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-5">
-          {!purchase ? (
+        <CardContent className="space-y-6">
+          {items.length === 0 ? (
             <Alert>
               <AlertCircle aria-hidden="true" />
-              <AlertTitle>No purchase record yet</AlertTitle>
+              <AlertTitle>No delivery items found</AlertTitle>
               <AlertDescription>
-                After payment is confirmed, the buyer must open their order page
-                and acknowledge the watermark notice. A purchase record is
-                created at that point, and you can reissue links here.
+                This order has no ebook items recorded. Contact support if
+                this looks wrong.
               </AlertDescription>
             </Alert>
           ) : (
-            <>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-lg border border-border p-3">
-                  <p className="text-xs tracking-wide text-muted-foreground uppercase">
-                    PDF status
-                  </p>
-                  <div className="mt-1">
-                    <PdfStatusBadge status={purchase.pdf_status} />
-                  </div>
-                </div>
-                <div className="rounded-lg border border-border p-3">
-                  <p className="text-xs tracking-wide text-muted-foreground uppercase">
-                    Watermark acknowledgement
-                  </p>
-                  <p className="mt-1 text-sm font-medium">
-                    {purchase.watermark_acknowledged_at
-                      ? formatDateTime(purchase.watermark_acknowledged_at)
-                      : 'Not acknowledged yet'}
-                  </p>
-                </div>
-              </div>
+            items.map((item) => {
+              const purchase = item.purchase;
+              const blockedReason = reissueBlockedReasonFor(item);
 
-              {reissueBlockedReason ? (
-                <Alert>
-                  <AlertCircle aria-hidden="true" />
-                  <AlertTitle>Link actions are locked</AlertTitle>
-                  <AlertDescription>{reissueBlockedReason}</AlertDescription>
-                </Alert>
-              ) : (
-                <div className="space-y-2">
-                  <ReissueDownloadButton purchaseId={purchase.id} />
-                  <p className="text-xs text-muted-foreground">
-                    Reissuing revokes the previous link, creates a link valid for
-                    10 minutes, and records an audit entry.
-                  </p>
-                </div>
-              )}
+              return (
+                <div
+                  key={item.ebookId}
+                  className="space-y-4 border-b border-border pb-6 last:border-b-0 last:pb-0"
+                >
+                  {order.bundle ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-semibold">{item.title}</h3>
+                      {item.release_at && isEbookPreorder(item) ? (
+                        <Badge variant="secondary">
+                          Pre-order · unlocks {formatDate(item.release_at)}
+                        </Badge>
+                      ) : null}
+                      {order.status === 'refunded' ? (
+                        <Badge variant="destructive">Access revoked</Badge>
+                      ) : null}
+                    </div>
+                  ) : null}
 
-              <div className="space-y-2">
-                <h3 className="text-sm font-medium">Link history</h3>
-                {links.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No download links have been issued for this purchase yet.
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto rounded-lg border border-border">
-                    <table className="w-full min-w-[560px] text-left text-sm">
-                      <caption className="sr-only">
-                        Download link history for this purchase
-                      </caption>
-                      <thead className="border-b border-border bg-muted/50 text-xs tracking-wide text-muted-foreground uppercase">
-                        <tr>
-                          <th scope="col" className="px-3 py-2 font-medium">
-                            Issued
-                          </th>
-                          <th scope="col" className="px-3 py-2 font-medium">
-                            Expires
-                          </th>
-                          <th scope="col" className="px-3 py-2 font-medium">
-                            Status
-                          </th>
-                          <th scope="col" className="px-3 py-2 font-medium">
-                            Downloaded
-                          </th>
-                          <th scope="col" className="px-3 py-2 font-medium">
-                            IP address
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border">
-                        {links.map((link) => (
-                          <tr key={link.id}>
-                            <td className="px-3 py-2 whitespace-nowrap">
-                              {formatDateTime(link.created_at)}
-                            </td>
-                            <td className="px-3 py-2 whitespace-nowrap">
-                              {formatDateTime(link.expires_at)}
-                            </td>
-                            <td className="px-3 py-2">
-                              <LinkStatusBadge
-                                expiresAt={link.expires_at}
-                                revokedAt={link.revoked_at}
-                              />
-                            </td>
-                            <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
-                              {formatDateTime(link.downloaded_at ?? link.last_used_at)}
-                            </td>
-                            <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
-                              {link.downloaded_ip ?? '—'}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            </>
+                  {!purchase ? (
+                    <Alert>
+                      <AlertCircle aria-hidden="true" />
+                      <AlertTitle>No purchase record yet</AlertTitle>
+                      <AlertDescription>
+                        After payment is confirmed, the buyer must open their order page
+                        and acknowledge the watermark notice. A purchase record is
+                        created at that point, and you can reissue links here.
+                      </AlertDescription>
+                    </Alert>
+                  ) : (
+                    <>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="rounded-lg border border-border p-3">
+                          <p className="text-xs tracking-wide text-muted-foreground uppercase">
+                            PDF status
+                          </p>
+                          <div className="mt-1">
+                            <PdfStatusBadge status={purchase.pdf_status} />
+                          </div>
+                        </div>
+                        <div className="rounded-lg border border-border p-3">
+                          <p className="text-xs tracking-wide text-muted-foreground uppercase">
+                            Watermark acknowledgement
+                          </p>
+                          <p className="mt-1 text-sm font-medium">
+                            {purchase.watermark_acknowledged_at
+                              ? formatDateTime(purchase.watermark_acknowledged_at)
+                              : 'Not acknowledged yet'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {blockedReason ? (
+                        <Alert>
+                          <AlertCircle aria-hidden="true" />
+                          <AlertTitle>Link actions are locked</AlertTitle>
+                          <AlertDescription>{blockedReason}</AlertDescription>
+                        </Alert>
+                      ) : (
+                        <div className="space-y-2">
+                          <ReissueDownloadButton purchaseId={purchase.id} />
+                          <p className="text-xs text-muted-foreground">
+                            Reissuing revokes the previous link, creates a link valid for
+                            10 minutes, and records an audit entry.
+                          </p>
+                        </div>
+                      )}
+
+                      <div className="space-y-2">
+                        <h3 className="text-sm font-medium">Link history</h3>
+                        {item.links.length === 0 ? (
+                          <p className="text-sm text-muted-foreground">
+                            No download links have been issued for this purchase yet.
+                          </p>
+                        ) : (
+                          <div className="overflow-x-auto rounded-lg border border-border">
+                            <table className="w-full min-w-[560px] text-left text-sm">
+                              <caption className="sr-only">
+                                Download link history for {item.title}
+                              </caption>
+                              <thead className="border-b border-border bg-muted/50 text-xs tracking-wide text-muted-foreground uppercase">
+                                <tr>
+                                  <th scope="col" className="px-3 py-2 font-medium">
+                                    Issued
+                                  </th>
+                                  <th scope="col" className="px-3 py-2 font-medium">
+                                    Expires
+                                  </th>
+                                  <th scope="col" className="px-3 py-2 font-medium">
+                                    Status
+                                  </th>
+                                  <th scope="col" className="px-3 py-2 font-medium">
+                                    Downloaded
+                                  </th>
+                                  <th scope="col" className="px-3 py-2 font-medium">
+                                    IP address
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-border">
+                                {item.links.map((link) => (
+                                  <tr key={link.id}>
+                                    <td className="px-3 py-2 whitespace-nowrap">
+                                      {formatDateTime(link.created_at)}
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap">
+                                      {formatDateTime(link.expires_at)}
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      <LinkStatusBadge
+                                        expiresAt={link.expires_at}
+                                        revokedAt={link.revoked_at}
+                                      />
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                                      {formatDateTime(link.downloaded_at ?? link.last_used_at)}
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                                      {link.downloaded_ip ?? '—'}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })
           )}
         </CardContent>
       </Card>

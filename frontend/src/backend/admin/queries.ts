@@ -72,7 +72,26 @@ export async function getPreorderCounts(): Promise<Map<string, number>> {
 
   const counts = new Map<string, number>();
 
-  for (const row of (data ?? []) as Array<{ ebook_id: string }>) {
+  for (const row of (data ?? []) as Array<{ ebook_id: string | null }>) {
+    if (row.ebook_id) {
+      counts.set(row.ebook_id, (counts.get(row.ebook_id) ?? 0) + 1);
+    }
+  }
+
+  // Bundle orders carry their pre-order state per item, not on the
+  // order row, so count paid bundle items too.
+  const { data: itemData, error: itemError } = await supabase
+    .from('order_items')
+    .select('ebook_id,orders!inner(status)')
+    .eq('is_preorder', true)
+    .eq('orders.status', 'paid');
+
+  if (itemError) {
+    logError('Bundle preorder counts query failed', { code: itemError.code });
+    return counts;
+  }
+
+  for (const row of (itemData ?? []) as Array<{ ebook_id: string }>) {
     counts.set(row.ebook_id, (counts.get(row.ebook_id) ?? 0) + 1);
   }
 

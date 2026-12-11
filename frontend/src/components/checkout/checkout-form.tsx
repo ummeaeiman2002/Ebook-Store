@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
+  createBundleOrderAction,
   createOrderAction,
   validateDiscountAction,
   type DiscountPreviewState,
@@ -18,19 +19,32 @@ import { formatStorePrice } from '@/features/ebooks/format';
 const initialState: OrderFormState = { status: 'idle' };
 
 type CheckoutFormProps = {
-  ebookId: string;
+  ebookId?: string;
+  /** Set for bundle checkout instead of ebookId. */
+  bundleId?: string;
   isPreorder?: boolean;
 };
 
-export function CheckoutForm({ ebookId, isPreorder = false }: CheckoutFormProps) {
-  const [state, formAction, pending] = useActionState(createOrderAction, initialState);
+export function CheckoutForm({
+  ebookId,
+  bundleId,
+  isPreorder = false,
+}: CheckoutFormProps) {
+  const [state, formAction, pending] = useActionState(
+    bundleId ? createBundleOrderAction : createOrderAction,
+    initialState,
+  );
   const [codeInput, setCodeInput] = useState('');
   const [discount, setDiscount] = useState<DiscountPreviewState>({ status: 'idle' });
   const [checking, startChecking] = useTransition();
 
   function applyCode() {
     const formData = new FormData();
-    formData.set('ebookId', ebookId);
+    if (bundleId) {
+      formData.set('bundleId', bundleId);
+    } else if (ebookId) {
+      formData.set('ebookId', ebookId);
+    }
     formData.set('discountCode', codeInput);
     startChecking(async () => {
       setDiscount(await validateDiscountAction({ status: 'idle' }, formData));
@@ -62,7 +76,11 @@ export function CheckoutForm({ ebookId, isPreorder = false }: CheckoutFormProps)
 
   return (
     <form action={formAction} className="space-y-4">
-      <input type="hidden" name="ebookId" value={ebookId} />
+      {bundleId ? (
+        <input type="hidden" name="bundleId" value={bundleId} />
+      ) : (
+        <input type="hidden" name="ebookId" value={ebookId ?? ''} />
+      )}
 
       {state.status === 'error' && state.message && (
         <Alert variant="destructive">

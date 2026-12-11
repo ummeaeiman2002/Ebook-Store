@@ -14,7 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { getOrderByNumber } from '@/backend/orders/queries';
+import { getOrderByNumber, getOrderItems } from '@/backend/orders/queries';
 import { getClientKey } from '@/backend/http/client-ip';
 import { rateLimit } from '@/backend/rate-limit/memory';
 import { getManualPaymentConfig, getPolarConfig } from '@/backend/config/env';
@@ -160,7 +160,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
     notFound();
   }
 
-  const { order, ebook, buyer, delivery, manualPayment } = result;
+  const { order, ebook, bundle, buyer, delivery, manualPayment } = result;
   const statusInfo = getStatusInfo(order.status);
   const StatusIcon = statusInfo.icon;
   const charge = orderChargeAmount(order);
@@ -176,8 +176,17 @@ export default async function OrderPage({ params }: OrderPageProps) {
   const polarConfigured = getPolarConfig() !== null;
   // Pre-orders follow the ebook's current release date; the order
   // snapshot is the fallback if the date was cleared after purchase.
-  const releaseAt = ebook.release_at ?? order.release_at_snapshot;
+  const releaseAt = ebook?.release_at ?? order.release_at_snapshot;
   const awaitingRelease = isEbookPreorder({ release_at: releaseAt });
+  // Bundle orders unlock one ebook at a time; each item follows its
+  // own ebook's current release date.
+  const orderItems = bundle ? await getOrderItems(order.id) : [];
+  const bundleAwaitingItems = orderItems.filter((item) =>
+    isEbookPreorder({
+      release_at: item.release_at ?? item.release_at_snapshot,
+    }),
+  );
+  const productName = bundle?.name ?? ebook?.title ?? 'Ebook';
 
   return (
     <main id="main-content" className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6">
@@ -198,11 +207,13 @@ export default async function OrderPage({ params }: OrderPageProps) {
             <CardHeader>
               <CardTitle>Payment</CardTitle>
               <CardDescription>
-                {awaitingRelease && releaseAt
-                  ? `This is a pre-order at the pre-order price. Pay now and your ebook unlocks on ${formatReleaseDate(releaseAt)}.`
-                  : orderCurrency === 'USD'
-                    ? 'Pay securely by card. Your download unlocks as soon as the payment is confirmed.'
-                    : 'Pay the store owner directly from your bank or wallet app, then upload your payment screenshot for verification.'}
+                {bundle && bundleAwaitingItems.length > 0
+                  ? 'This bundle includes pre-order ebooks. Pay now and each ebook unlocks on its own release date.'
+                  : awaitingRelease && releaseAt
+                    ? `This is a pre-order at the pre-order price. Pay now and your ebook unlocks on ${formatReleaseDate(releaseAt)}.`
+                    : orderCurrency === 'USD'
+                      ? 'Pay securely by card. Your download unlocks as soon as the payment is confirmed.'
+                      : 'Pay the store owner directly from your bank or wallet app, then upload your payment screenshot for verification.'}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -230,7 +241,121 @@ export default async function OrderPage({ params }: OrderPageProps) {
           </Card>
         )}
 
-        {order.status === 'paid' && awaitingRelease && releaseAt && (
+        {bundle && order.status === 'paid' && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Your ebooks</CardTitle>
+              <CardDescription>
+                This bundle has {orderItems.length} ebooks. Unlock each
+                one below; pre-order ebooks unlock on their release
+                dates.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              {orderItems.map((item) => {
+                const itemReleaseAt =
+                  item.release_at ?? item.release_at_snapshot;
+                const itemAwaiting = isEbookPreorder({
+                  release_at: itemReleaseAt,
+                });
+
+                return (
+                  <div
+                    key={item.ebookId}
+                    className="space-y-3 border-b border-border pb-6 last:border-b-0 last:pb-0"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-medium">{item.title}</p>
+                      {itemAwaiting ? (
+                        <Badge>Pre-booked</Badge>
+                      ) : item.delivery.hasDownloadLink ? (
+                        <Badge variant="secondary">Unlocked</Badge>
+                      ) : (
+                        <Badge variant="secondary">Ready to unlock</Badge>
+                      )}
+                    </div>
+                    {itemAwaiting && itemReleaseAt ? (
+                      <div className="space-y-1 text-sm text-muted-foreground">
+                        <p>
+                          Your payment is confirmed. This ebook will unlock
+                          on {formatReleaseDate(itemReleaseAt)}.
+                        </p>
+                        <p>
+                          <ReleaseCountdown releaseAt={itemReleaseAt} />
+                        </p>
+                      </div>
+                    ) : item.delivery.hasDownloadLink ? (
+                      <Alert
+                        variant={
+                          item.delivery.hasActiveDownloadLink
+                            ? undefined
+                            : 'destructive'
+                        }
+                      >
+                        <AlertCircle aria-hidden="true" />
+                        <AlertTitle>
+                          {item.delivery.hasActiveDownloadLink
+                            ? 'Your ebook is unlocked'
+                            : 'Your download link has expired'}
+                        </AlertTitle>
+                        <AlertDescription>
+                          {item.delivery.hasActiveDownloadLink
+                            ? 'Your download link was already issued. This link works once and expires in 10 minutes. If it no longer works, contact the store owner to request a new one.'
+                            : 'This link has expired. For security, expired links cannot be renewed from this page. Contact the store owner to request a new link.'}
+                        </AlertDescription>
+                      </Alert>
+                    ) : (
+                      <OrderDeliveryPanel
+                        orderNumber={order.order_number}
+                        buyerName={buyer.name}
+                        buyerMobile={maskMobile(buyer.mobile)}
+                        buyerEmail={maskEmail(buyer.email)}
+                        alreadyAcknowledged={Boolean(
+                          item.delivery.acknowledgedAt,
+                        )}
+                        ebookId={item.ebookId}
+                        ebookTitle={item.title}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+              {orderItems.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  We could not load the ebooks in this bundle. Please
+                  refresh the page or contact the store owner.
+                </p>
+              ) : null}
+            </CardContent>
+          </Card>
+        )}
+
+        {bundle && order.status === 'refunded' && orderItems.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Your ebooks</CardTitle>
+              <CardDescription>
+                This bundle order was refunded, so download access for
+                every ebook below has been revoked.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-2 text-sm">
+                {orderItems.map((item) => (
+                  <li
+                    key={item.ebookId}
+                    className="flex flex-wrap items-center gap-2"
+                  >
+                    <span className="font-medium">{item.title}</span>
+                    <Badge variant="destructive">Access revoked</Badge>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        )}
+
+        {!bundle && order.status === 'paid' && awaitingRelease && releaseAt && (
           <Card>
             <CardHeader>
               <CardTitle>Pre-booked</CardTitle>
@@ -253,7 +378,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
           </Card>
         )}
 
-        {order.status === 'paid' && !awaitingRelease && (
+        {!bundle && order.status === 'paid' && !awaitingRelease && (
           <Card>
             <CardHeader>
               <CardTitle>Your ebook</CardTitle>
@@ -301,11 +426,33 @@ export default async function OrderPage({ params }: OrderPageProps) {
           <CardContent className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <p className="font-medium">{ebook.title}</p>
-                <p className="text-sm text-muted-foreground">Ebook</p>
+                <p className="font-medium">{productName}</p>
+                <p className="text-sm text-muted-foreground">
+                  {bundle ? `Bundle · ${orderItems.length} ebooks` : 'Ebook'}
+                </p>
               </div>
               <p className="font-semibold">{formatOrderAmount(order)}</p>
             </div>
+            {bundle && orderItems.length > 0 && (
+              <ul className="space-y-1 text-sm text-muted-foreground">
+                {orderItems.map((item) => (
+                  <li key={item.ebookId} className="flex justify-between gap-3">
+                    <span>{item.title}</span>
+                    {isEbookPreorder({
+                      release_at: item.release_at ?? item.release_at_snapshot,
+                    }) && (item.release_at ?? item.release_at_snapshot) ? (
+                      <span>
+                        Unlocks{' '}
+                        {formatReleaseDate(
+                          (item.release_at ??
+                            item.release_at_snapshot) as string,
+                        )}
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
             {order.discount_code && (
               <dl className="space-y-1 text-sm text-muted-foreground">
                 <div className="flex justify-between">
@@ -376,9 +523,18 @@ export default async function OrderPage({ params }: OrderPageProps) {
 
         <div className="flex gap-3">
           <Button render={<Link href="/ebooks" />}>Back to catalog</Button>
-          <Button variant="outline" render={<Link href={`/ebooks/${ebook.slug}`} />}>
-            View ebook
-          </Button>
+          {bundle ? (
+            <Button
+              variant="outline"
+              render={<Link href={`/bundles/${bundle.slug}`} />}
+            >
+              View bundle
+            </Button>
+          ) : ebook ? (
+            <Button variant="outline" render={<Link href={`/ebooks/${ebook.slug}`} />}>
+              View ebook
+            </Button>
+          ) : null}
         </div>
       </div>
     </main>

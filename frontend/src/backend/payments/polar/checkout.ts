@@ -28,6 +28,13 @@ type CheckoutOrderRow = {
     polar_price_id: string | null;
     polar_price_amount_cents: number | null;
   } | null;
+  bundle: {
+    id: string;
+    name: string;
+    polar_product_id: string | null;
+    polar_price_id: string | null;
+    polar_price_amount_cents: number | null;
+  } | null;
 };
 
 export type EnsurePolarCheckoutResult =
@@ -82,7 +89,7 @@ export async function ensurePolarCheckoutForOrder(
   const { data, error } = await supabase
     .from('orders')
     .select(
-      'id,order_number,status,amount_usd_cents,currency,created_at,polar_checkout_id,polar_checkout_url,polar_checkout_expires_at,buyer:buyers(id,email),ebook:ebooks(id,title,polar_product_id,polar_price_id,polar_price_amount_cents)',
+      'id,order_number,status,amount_usd_cents,currency,created_at,polar_checkout_id,polar_checkout_url,polar_checkout_expires_at,buyer:buyers(id,email),ebook:ebooks(id,title,polar_product_id,polar_price_id,polar_price_amount_cents),bundle:bundles(id,name,polar_product_id,polar_price_id,polar_price_amount_cents)',
     )
     .eq('order_number', normalized)
     .maybeSingle();
@@ -98,12 +105,32 @@ export async function ensurePolarCheckoutForOrder(
 
   const order = data as unknown as CheckoutOrderRow;
 
+  // The Polar product mirrors the purchased product: the ebook for
+  // single orders, the bundle for bundle orders.
+  const productSource = order.ebook
+    ? {
+        table: 'ebooks' as const,
+        id: order.ebook.id,
+        name: order.ebook.title,
+        polar_product_id: order.ebook.polar_product_id,
+        polar_price_amount_cents: order.ebook.polar_price_amount_cents,
+      }
+    : order.bundle
+      ? {
+          table: 'bundles' as const,
+          id: order.bundle.id,
+          name: order.bundle.name,
+          polar_product_id: order.bundle.polar_product_id,
+          polar_price_amount_cents: order.bundle.polar_price_amount_cents,
+        }
+      : null;
+
   if (
     order.status !== 'pending_payment' ||
     order.currency !== 'USD' ||
     order.amount_usd_cents === null ||
     !order.buyer ||
-    !order.ebook
+    !productSource
   ) {
     return { status: 'not-payable' };
   }
@@ -118,14 +145,14 @@ export async function ensurePolarCheckoutForOrder(
     return { status: 'ok', checkoutUrl: order.polar_checkout_url as string };
   }
 
-  let productId = order.ebook.polar_product_id;
+  let productId = productSource.polar_product_id;
 
   if (
     !productId ||
-    order.ebook.polar_price_amount_cents !== order.amount_usd_cents
+    productSource.polar_price_amount_cents !== order.amount_usd_cents
   ) {
     const product = await createPolarProduct(config, {
-      name: order.ebook.title,
+      name: productSource.name,
       priceAmountCents: order.amount_usd_cents,
     });
 
@@ -135,35 +162,40 @@ export async function ensurePolarCheckoutForOrder(
 
     productId = product.id;
 
-    const { error: ebookError } = await supabase
-      .from('ebooks')
+    const { error: productSaveError } = await supabase
+      .from(productSource.table)
       .update({
         polar_product_id: product.id,
         polar_price_id: product.priceId,
         polar_price_amount_cents: product.priceAmountCents,
       })
-      .eq('id', order.ebook.id);
+      .eq('id', productSource.id);
 
-    if (ebookError) {
-      logError('Polar checkout: ebook product save failed', {
-        code: ebookError.code,
+    if (productSaveError) {
+      logError('Polar checkout: product save failed', {
+        code: productSaveError.code,
       });
       return { status: 'error' };
     }
   }
 
   const orderPageUrl = `${config.appUrl}/orders/${order.order_number}`;
+  const metadata: Record<string, string> = {
+    order_id: order.id,
+    order_number: order.order_number,
+  };
+  if (order.ebook) {
+    metadata.ebook_id = order.ebook.id;
+  } else if (order.bundle) {
+    metadata.bundle_id = order.bundle.id;
+  }
   const session = await createPolarCheckoutSession(config, {
     productId,
     successUrl: `${orderPageUrl}?payment=card-success`,
     returnUrl: orderPageUrl,
     customerEmail: order.buyer.email,
     externalCustomerId: order.buyer.id,
-    metadata: {
-      order_id: order.id,
-      order_number: order.order_number,
-      ebook_id: order.ebook.id,
-    },
+    metadata,
   });
 
   if (!session) {

@@ -141,10 +141,72 @@ export type Review = {
   updated_at: string;
 };
 
+export type Bundle = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  price_pkr: number;
+  price_usd_cents: number | null;
+  cover_path: string | null;
+  status: EbookStatus;
+  created_at: string;
+  updated_at: string;
+  /** Polar product mirroring this bundle's USD price, created on demand. */
+  polar_product_id?: string | null;
+  polar_price_id?: string | null;
+  polar_price_amount_cents?: number | null;
+};
+
+/** Bundle fields safe for the public catalog (published_bundles view). */
+export type PublishedBundle = Pick<
+  Bundle,
+  | "id"
+  | "name"
+  | "slug"
+  | "description"
+  | "price_pkr"
+  | "price_usd_cents"
+  | "cover_path"
+  | "created_at"
+  | "updated_at"
+>;
+
+/** One ebook inside a published bundle (published_bundle_items view). */
+export type PublishedBundleItem = {
+  bundle_id: string;
+  sort_order: number;
+  ebook_id: string;
+  title: string;
+  slug: string;
+  description: string;
+  price_pkr: number;
+  price_usd_cents: number | null;
+  cover_path: string | null;
+  release_at: string | null;
+  preorder_price_pkr: number | null;
+  preorder_price_usd_cents: number | null;
+  sample_enabled: boolean;
+  sample_page_count: number;
+  sample_available: boolean;
+};
+
+export type OrderItem = {
+  id: string;
+  order_id: string;
+  ebook_id: string;
+  /** True when this ebook was in its pre-order window at purchase time. */
+  is_preorder: boolean;
+  release_at_snapshot: string | null;
+};
+
 export type Order = {
   id: string;
   order_number: string;
-  ebook_id: string;
+  /** Null for bundle orders (see bundle_id + order_items). */
+  ebook_id: string | null;
+  /** Set for bundle orders; null for single-ebook orders. */
+  bundle_id?: string | null;
   buyer_id: string;
   /** Whole rupees when currency is PKR, null otherwise. Final charged amount. */
   amount_pkr: number | null;

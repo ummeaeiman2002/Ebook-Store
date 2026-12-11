@@ -46,6 +46,7 @@ function paidLookup(
       slug: 'test-novel',
       release_at: null,
     },
+    bundle: null,
     buyer: {
       name: 'Aisha Khan',
       email: overrides.email ?? 'aisha@example.com',
@@ -62,12 +63,32 @@ function paidLookup(
   };
 }
 
-function reviewFakeSupabase(existingReviewId: string | null = null) {
+function bundlePaidLookup(): OrderLookupResult {
+  const base = paidLookup();
+  if (base.status !== 'ok') {
+    return base;
+  }
+  return {
+    ...base,
+    ebook: null,
+    bundle: {
+      id: 'bundle-1',
+      name: 'Romance Collection',
+      slug: 'romance-collection',
+    },
+  };
+}
+
+function reviewFakeSupabase(
+  existingReviewId: string | null = null,
+  bundleItemEbookIds: string[] = [],
+) {
   const inserted: Array<Record<string, unknown>> = [];
   const updated: Array<Record<string, unknown>> = [];
 
   const client = {
     from(table: string) {
+      const eqFilters: Record<string, unknown> = {};
       const builder = {
         select() {
           return builder;
@@ -80,13 +101,21 @@ function reviewFakeSupabase(existingReviewId: string | null = null) {
           if (table === 'reviews' && values) updated.push(values);
           return builder;
         },
-        eq() {
+        eq(column?: string, value?: unknown) {
+          if (column) eqFilters[column] = value;
           return builder;
         },
         in() {
           return builder;
         },
         async maybeSingle() {
+          if (table === 'order_items') {
+            return bundleItemEbookIds.includes(
+              eqFilters.ebook_id as string,
+            )
+              ? { data: { ebook_id: eqFilters.ebook_id }, error: null }
+              : { data: null, error: null };
+          }
           if (table === 'orders') {
             return {
               data: { buyer_id: 'buyer-1', buyer_name_snapshot: 'Aisha Khan' },
@@ -200,6 +229,38 @@ describe('review eligibility', () => {
     expect((await submitReview(supabase, input)).status).toBe(
       'order-not-found',
     );
+  });
+
+  it('accepts a bundle buyer reviewing an included ebook', async () => {
+    lookupMock.mockResolvedValue(bundlePaidLookup());
+    const { supabase, inserted } = reviewFakeSupabase(null, [
+      'ebook-1',
+      'ebook-2',
+    ]);
+
+    const first = await submitReview(supabase, input);
+    expect(first.status).toBe('ok');
+    expect(inserted[0]).toMatchObject({ ebook_id: 'ebook-1' });
+
+    // The same bundle order can review the other included ebook too.
+    const second = await submitReview(supabase, {
+      ...input,
+      ebookId: 'ebook-2',
+    });
+    expect(second.status).toBe('ok');
+    expect(inserted[1]).toMatchObject({ ebook_id: 'ebook-2' });
+  });
+
+  it('rejects a bundle buyer reviewing an ebook outside the bundle', async () => {
+    lookupMock.mockResolvedValue(bundlePaidLookup());
+    const { supabase } = reviewFakeSupabase(null, ['ebook-1', 'ebook-2']);
+
+    const result = await submitReview(supabase, {
+      ...input,
+      ebookId: 'ebook-3',
+    });
+
+    expect(result.status).toBe('wrong-ebook');
   });
 });
 

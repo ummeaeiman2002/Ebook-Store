@@ -206,7 +206,9 @@ export default async function AdminOrdersPage({
                         </p>
                       </td>
                       <td className="px-4 py-3">
-                        {order.ebook?.title ?? 'Unknown ebook'}
+                        {order.bundle
+                          ? `${order.bundle.name} (bundle)`
+                          : (order.ebook?.title ?? 'Unknown ebook')}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {formatOrderAmount(order)}

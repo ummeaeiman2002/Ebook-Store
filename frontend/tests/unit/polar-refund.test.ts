@@ -25,7 +25,11 @@ function fakeSupabase(state: {
   }
 
   function matches(row: Row, filters: [string, unknown][]): boolean {
-    return filters.every(([column, value]) => row[column] === value);
+    return filters.every(([column, value]) =>
+      Array.isArray(value)
+        ? value.includes(row[column])
+        : row[column] === value,
+    );
   }
 
   return {
@@ -44,6 +48,10 @@ function fakeSupabase(state: {
         },
         is(column: string, value: unknown) {
           filters.push([column, value]);
+          return chain;
+        },
+        in(column: string, values: unknown[]) {
+          filters.push([column, values]);
           return chain;
         },
         update(values: Row) {
@@ -69,16 +77,24 @@ function fakeSupabase(state: {
           const row = rows.find((r) => matches(r, filters));
           return Promise.resolve({ data: row ?? null, error: null });
         },
-        then(resolve: (v: { error: null }) => void) {
+        then(
+          resolve: (v: { data: unknown; error: null }) => void,
+        ) {
           if (updateValues) {
             for (const row of rows) {
               if (matches(row, filters)) {
                 Object.assign(row, updateValues);
               }
             }
+
+            resolve({ data: null, error: null });
+            return;
           }
 
-          resolve({ error: null });
+          resolve({
+            data: rows.filter((r) => matches(r, filters)),
+            error: null,
+          });
         },
       };
 

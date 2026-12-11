@@ -69,11 +69,13 @@ const DISCOUNT_FIELDS =
 /**
  * Server-side discount validation used at checkout preview and again
  * when the order is created, so a code can never be applied from the
- * browser without passing these checks.
+ * browser without passing these checks. Pass ebookId null for bundle
+ * orders: only all-ebooks codes (ebook_id null) apply to a bundle,
+ * an ebook-specific code is rejected as wrong-ebook.
  */
 export async function validateDiscountCode(
   supabase: SupabaseClient,
-  input: { code: string; ebookId: string; now?: Date },
+  input: { code: string; ebookId: string | null; now?: Date },
 ): Promise<DiscountValidation> {
   const normalized = normalizeDiscountCode(input.code);
   if (!normalized) {
@@ -166,7 +168,7 @@ export function discountErrorMessage(status: DiscountValidation['status']): stri
     case 'wrong-ebook':
       // One generic message: distinct answers would let anyone probe
       // which codes exist, are switched off, or belong to other ebooks.
-      return 'This discount code is not valid for this ebook.';
+      return 'This discount code is not valid for this purchase.';
     default:
       return 'We could not check this discount code. Please try again.';
   }
