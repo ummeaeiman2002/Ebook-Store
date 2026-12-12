@@ -423,7 +423,14 @@ const holders = vi.hoisted(() => ({
   otpCalls: [] as Row[],
 }));
 
+const cookieSets: Array<[string, string]> = [];
+
 vi.mock('next/headers', () => ({
+  cookies: async () => ({
+    set: (name: string, value: string) => {
+      cookieSets.push([name, value]);
+    },
+  }),
   headers: async () =>
     new Headers({
       'cf-connecting-ip': holders.ip,
@@ -624,7 +631,11 @@ describe('library download actions', () => {
 
     expect(result.status).toBe('success');
     if (result.status !== 'success') return;
-    expect(result.downloadUrl).toMatch(/^\/api\/downloads\/.+/);
+    // Hidden download: no URL or token in the action result; the
+    // token went into an httpOnly cookie instead.
+    expect(result.purchaseId).toBeTruthy();
+    expect(JSON.stringify(result)).not.toContain('/api/downloads/');
+    expect(cookieSets.some(([name]) => name.startsWith('dl_'))).toBe(true);
     expect(store.purchases[0].download_issued_at).toBeTruthy();
   });
 

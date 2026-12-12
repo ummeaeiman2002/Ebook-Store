@@ -203,7 +203,7 @@ export default async function EbookDetailPage({
               <CardDescription>
                 {price.isPreorder && price.releaseAt
                   ? `Pay the pre-order price now. Your personalized copy unlocks on ${formatReleaseDate(price.releaseAt)}.`
-                  : "Complete checkout to receive a personalized copy with a secure, expiring download link."}
+                  : "Complete checkout to receive your personalized copy with a secure one-time download."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">

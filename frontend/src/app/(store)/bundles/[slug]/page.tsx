@@ -260,7 +260,7 @@ export default async function BundleDetailPage({
               <CardDescription>
                 {hasPreorderItem
                   ? "Pay once for the whole bundle. Released ebooks unlock right after payment; pre-order ebooks unlock on their release dates."
-                  : "Complete checkout to receive a personalized copy of every ebook, each with its own secure, expiring download link."}
+                  : "Complete checkout to receive a personalized copy of every ebook, each with its own secure one-time download."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">

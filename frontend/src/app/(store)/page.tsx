@@ -58,7 +58,7 @@ const steps = [
     icon: Download,
     title: "Download after confirmation",
     description:
-      "Once payment is confirmed, your personalized copy is prepared and a secure link is issued.",
+      "Once payment is confirmed, your personalized copy is prepared and you download it with one tap.",
   },
 ];
 
@@ -115,7 +115,7 @@ export default function StoreHomePage() {
             </div>
             <p className="flex items-center gap-2 text-xs text-muted-foreground">
               <LockKeyhole className="size-3.5" aria-hidden="true" />
-              Private files, verified payments, and expiring download links.
+              Private files, verified payments, and secure one-time downloads.
             </p>
           </div>
 

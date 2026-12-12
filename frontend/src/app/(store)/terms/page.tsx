@@ -61,10 +61,10 @@ const sections = [
     ],
   },
   {
-    title: "Delivery, download links, and your library",
+    title: "Delivery, downloads, and your library",
     body: [
       "Delivery happens on the store, not by email. After payment, open your order page and tap Unlock Your Ebook to get your personalized PDF.",
-      "Download links work once and expire after 10 minutes. If a link expires or was already used, sign in to My Library with your checkout email to request a fresh link.",
+      "Downloads work once and expire after 10 minutes. There is no download link to copy or share. If a download expires or was already used, sign in to My Library with your checkout email to unlock it again.",
       "We also email you a receipt with your order number. The receipt does not contain a download link.",
     ],
   },
@@ -78,7 +78,7 @@ const sections = [
     title: "Refunds",
     body: [
       "Refunds follow our refund policy. In short: no refund after download except for a defective file, the wrong file, or non-delivery; pre-orders are refundable before release.",
-      "When a refund is completed, access to the ebook is revoked and download links stop working.",
+      "When a refund is completed, access to the ebook is revoked and downloads stop working.",
     ],
   },
   {

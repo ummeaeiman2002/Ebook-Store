@@ -2,6 +2,7 @@
 
 import { headers } from 'next/headers';
 
+import { setDownloadCookie } from '@/backend/downloads/cookie';
 import { getClientKey } from '@/backend/http/client-ip';
 import { prepareBuyerDelivery } from '@/backend/orders/fulfillment';
 import { getOrderByNumber, getOrderItems } from '@/backend/orders/queries';
@@ -13,7 +14,7 @@ export type DeliveryActionState =
   | { status: 'idle' }
   | { status: 'error'; message: string }
   | { status: 'link-issued'; message: string }
-  | { status: 'success'; downloadUrl: string; expiresAt: string };
+  | { status: 'success'; purchaseId: string; expiresAt: string };
 
 export async function prepareDeliveryAction(
   _prevState: DeliveryActionState,
@@ -130,16 +131,19 @@ export async function prepareDeliveryAction(
 
   switch (result.status) {
     case 'ok':
+      // Hidden download: the token goes into an httpOnly cookie,
+      // never into page HTML or a copyable link.
+      await setDownloadCookie(result.purchaseId, result.token, result.expiresAt);
       return {
         status: 'success',
-        downloadUrl: `/api/downloads/${result.token}`,
+        purchaseId: result.purchaseId,
         expiresAt: result.expiresAt,
       };
     case 'link-already-issued':
       return {
         status: 'link-issued',
         message:
-          'A download link has already been issued for this order. This link works once and expires in 10 minutes. If it has expired, contact the store owner to request a new one.',
+          'Your download was already prepared for this order. Downloads work once and expire in 10 minutes. If it has expired, sign in to My Library to unlock it again, or contact the store owner.',
       };
     case 'preorder-not-released':
       return {

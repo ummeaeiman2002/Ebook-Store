@@ -4,26 +4,29 @@ import { useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
-  Copy,
-  Link2,
   Loader2,
+  RotateCcw,
 } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 
 type ReissueState =
   | { status: 'idle' }
   | { status: 'error'; message: string }
-  | { status: 'success'; url: string; expiresAt: string };
+  | { status: 'success'; message: string };
 
 type ReissueDownloadButtonProps = {
   purchaseId: string;
   disabledReason?: string;
 };
 
+/**
+ * Admin download reset. No copyable link is created or shown: the
+ * previous download is cancelled and the buyer unlocks again from
+ * their order page or library, where only a Download PDF button
+ * appears.
+ */
 export function ReissueDownloadButton({
   purchaseId,
   disabledReason,
@@ -31,7 +34,6 @@ export function ReissueDownloadButton({
   const [state, setState] = useState<ReissueState>({ status: 'idle' });
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   async function handleReissue(): Promise<void> {
     if (disabledReason) {
@@ -41,7 +43,6 @@ export function ReissueDownloadButton({
     setPending(true);
     setConfirming(false);
     setState({ status: 'idle' });
-    setCopied(false);
 
     try {
       const response = await fetch('/api/admin/downloads', {
@@ -51,23 +52,24 @@ export function ReissueDownloadButton({
         body: JSON.stringify({ purchaseId }),
       });
       const body = (await response.json().catch(() => null)) as {
-        url?: string;
-        expiresAt?: string;
+        ok?: boolean;
+        message?: string;
         error?: string;
       } | null;
 
-      if (!response.ok || !body?.url || !body.expiresAt) {
+      if (!response.ok || !body?.ok) {
         setState({
           status: 'error',
-          message: body?.error ?? 'Could not issue a download link.',
+          message: body?.error ?? 'Could not reset the buyer download.',
         });
         return;
       }
 
       setState({
         status: 'success',
-        url: body.url,
-        expiresAt: body.expiresAt,
+        message:
+          body.message ??
+          'Done. Ask the buyer to unlock the ebook again from their order page or library.',
       });
     } catch {
       setState({
@@ -76,23 +78,6 @@ export function ReissueDownloadButton({
       });
     } finally {
       setPending(false);
-    }
-  }
-
-  async function handleCopy(): Promise<void> {
-    if (state.status !== 'success') {
-      return;
-    }
-
-    try {
-      await navigator.clipboard.writeText(state.url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setState({
-        status: 'error',
-        message: 'Could not copy the link. Select and copy it manually.',
-      });
     }
   }
 
@@ -111,20 +96,21 @@ export function ReissueDownloadButton({
           {pending ? (
             <Loader2 aria-hidden="true" className="animate-spin" />
           ) : (
-            <Link2 aria-hidden="true" />
+            <RotateCcw aria-hidden="true" />
           )}
-          {pending ? 'Issuing link...' : 'Reissue 10-minute link'}
+          {pending ? 'Resetting...' : 'Reset buyer download'}
         </Button>
       )}
 
       {confirming && (
         <Alert>
           <AlertCircle aria-hidden="true" />
-          <AlertTitle>Reissue this download link?</AlertTitle>
+          <AlertTitle>Reset this buyer download?</AlertTitle>
           <AlertDescription>
-            The previous link will be revoked immediately and a new link valid
-            for 10 minutes will be created. This action is recorded in the
-            audit log.
+            The previous download will be cancelled immediately. The buyer
+            can then unlock the ebook again from their order page or
+            library. No download link is created or shown. This action is
+            recorded in the audit log.
           </AlertDescription>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button
@@ -136,9 +122,9 @@ export function ReissueDownloadButton({
               {pending ? (
                 <Loader2 aria-hidden="true" className="animate-spin" />
               ) : (
-                <Link2 aria-hidden="true" />
+                <RotateCcw aria-hidden="true" />
               )}
-              {pending ? 'Issuing link...' : 'Confirm reissue'}
+              {pending ? 'Resetting...' : 'Yes, reset download'}
             </Button>
             <Button
               type="button"
@@ -152,50 +138,21 @@ export function ReissueDownloadButton({
         </Alert>
       )}
 
-      <div aria-live="polite" className="space-y-3">
-        {state.status === 'error' && (
-          <Alert variant="destructive">
-            <AlertCircle aria-hidden="true" />
-            <AlertTitle>Could not issue link</AlertTitle>
-            <AlertDescription>{state.message}</AlertDescription>
-          </Alert>
-        )}
+      {state.status === 'error' && (
+        <Alert variant="destructive">
+          <AlertCircle aria-hidden="true" />
+          <AlertTitle>Could not reset</AlertTitle>
+          <AlertDescription>{state.message}</AlertDescription>
+        </Alert>
+      )}
 
-        {state.status === 'success' && (
-          <>
-            <Alert>
-              <CheckCircle2 aria-hidden="true" />
-              <AlertTitle>New download link issued</AlertTitle>
-              <AlertDescription>
-                Expires on {new Date(state.expiresAt).toLocaleString()}. The
-                previous link was revoked.
-              </AlertDescription>
-            </Alert>
-            <div className="space-y-1.5">
-              <Label htmlFor={`download-url-${purchaseId}`}>
-                Download URL
-              </Label>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Input
-                  id={`download-url-${purchaseId}`}
-                  readOnly
-                  value={state.url}
-                  onFocus={(event) => event.currentTarget.select()}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleCopy}
-                  className="shrink-0"
-                >
-                  <Copy aria-hidden="true" />
-                  {copied ? 'Copied' : 'Copy'}
-                </Button>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
+      {state.status === 'success' && (
+        <Alert>
+          <CheckCircle2 aria-hidden="true" />
+          <AlertTitle>Download reset</AlertTitle>
+          <AlertDescription>{state.message}</AlertDescription>
+        </Alert>
+      )}
     </div>
   );
 }

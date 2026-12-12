@@ -20,7 +20,7 @@ type PurchaseRow = {
 };
 
 export type PrepareDeliveryResult =
-  | { status: 'ok'; token: string; expiresAt: string }
+  | { status: 'ok'; token: string; expiresAt: string; purchaseId: string }
   | { status: 'preorder-not-released'; releaseAt: string }
   | { status: 'not-paid' }
   | { status: 'not-found' }
@@ -375,5 +375,6 @@ export async function prepareBuyerDelivery(
     status: 'ok',
     token: issued.token,
     expiresAt: issued.expiresAt,
+    purchaseId: purchase.id,
   };
 }

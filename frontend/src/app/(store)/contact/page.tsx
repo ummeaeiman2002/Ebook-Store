@@ -104,7 +104,7 @@ export default function ContactPage() {
             your order page.
           </li>
           <li>
-            If your download link expired, sign in to{" "}
+            If your download expired, sign in to{" "}
             <Link
               href="/library"
               className="font-medium text-foreground underline underline-offset-4"

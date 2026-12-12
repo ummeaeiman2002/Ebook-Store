@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState, useId } from 'react';
-import { Download, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import {
   unlockLibraryDownloadAction,
   type LibraryDownloadState,
 } from '@/backend/actions/library';
+import { DownloadPdfButton } from '@/features/orders/components/download-pdf-button';
 
 const initialState: LibraryDownloadState = { status: 'idle' };
 
@@ -46,18 +47,15 @@ export function LibraryItemActions({
           <ShieldCheck aria-hidden="true" />
           <AlertTitle>Your ebook is ready</AlertTitle>
           <AlertDescription>
-            Your personalized copy is ready. Your download link expires on{' '}
-            {new Date(state.expiresAt).toLocaleString()}. Save the file
-            before the link expires.
+            Your personalized copy is ready. Press the button below to
+            download it before {new Date(state.expiresAt).toLocaleString()}.
           </AlertDescription>
         </Alert>
-        <Button render={<a href={state.downloadUrl} />}>
-          <Download aria-hidden="true" />
-          Download PDF
-        </Button>
+        <DownloadPdfButton purchaseId={state.purchaseId} />
         <p className="text-xs text-muted-foreground">
-          This link works once and expires in 10 minutes. If it expires,
-          request a new link here anytime.
+          This download works once and expires in 10 minutes. Save the
+          file on your device. If it expires, request a new download
+          here anytime.
         </p>
       </div>
     );
@@ -105,12 +103,12 @@ export function LibraryItemActions({
           ? 'Preparing your copy...'
           : mode === 'unlock'
             ? 'Unlock & download'
-            : 'Request new download link'}
+            : 'Request new download'}
       </Button>
       {mode === 'reissue' ? (
         <p className="text-xs text-muted-foreground">
-          Requesting a new link cancels the previous one. The new link
-          works once and expires in 10 minutes.
+          Requesting a new download cancels the previous one. It works
+          once and expires in 10 minutes.
         </p>
       ) : (
         <p className="text-xs text-muted-foreground">

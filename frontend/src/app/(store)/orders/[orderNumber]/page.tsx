@@ -296,12 +296,12 @@ export default async function OrderPage({ params }: OrderPageProps) {
                         <AlertTitle>
                           {item.delivery.hasActiveDownloadLink
                             ? 'Your ebook is unlocked'
-                            : 'Your download link has expired'}
+                            : 'Your download has expired'}
                         </AlertTitle>
                         <AlertDescription>
                           {item.delivery.hasActiveDownloadLink
-                            ? 'Your download link was already issued. This link works once and expires in 10 minutes. If it no longer works, contact the store owner to request a new one.'
-                            : 'This link has expired. For security, expired links cannot be renewed from this page. Contact the store owner to request a new link.'}
+                            ? 'Your download was already prepared. Downloads work once and expire in 10 minutes. If it no longer works, sign in to My Library to unlock it again.'
+                            : 'This download has expired. Sign in to My Library to unlock your ebook again, or contact the store owner.'}
                         </AlertDescription>
                       </Alert>
                     ) : (
@@ -371,7 +371,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
               <p>
                 On the release date, come back to this page and confirm
                 your mobile number and email address. Your personalized
-                PDF will be prepared then, with a one-time download link
+                PDF will be prepared then, ready to download once
                 that expires in 10 minutes.
               </p>
             </CardContent>
@@ -397,12 +397,12 @@ export default async function OrderPage({ params }: OrderPageProps) {
                   <AlertTitle>
                     {delivery.hasActiveDownloadLink
                       ? 'Your ebook is unlocked'
-                      : 'Your download link has expired'}
+                      : 'Your download has expired'}
                   </AlertTitle>
                   <AlertDescription>
                     {delivery.hasActiveDownloadLink
-                      ? 'Your download link was already issued. This link works once and expires in 10 minutes. If it no longer works, contact the store owner to request a new one.'
-                      : 'This link has expired. For security, expired links cannot be renewed from this page. Contact the store owner to request a new link.'}
+                      ? 'Your download was already prepared. Downloads work once and expire in 10 minutes. If it no longer works, sign in to My Library to unlock it again.'
+                      : 'This download has expired. Sign in to My Library to unlock your ebook again, or contact the store owner.'}
                   </AlertDescription>
                 </Alert>
               ) : (
@@ -509,13 +509,13 @@ export default async function OrderPage({ params }: OrderPageProps) {
               <>
                 <p>1. Pay by card on the secure checkout page.</p>
                 <p>2. Your order is marked paid automatically as soon as the payment is confirmed.</p>
-                <p>3. Unlock your ebook: confirm your mobile number and email address for the watermark, and your personalized PDF is prepared with a one-time download link that expires in 10 minutes.</p>
+                <p>3. Unlock your ebook: confirm your mobile number and email address for the watermark, and your personalized PDF is prepared and you download it with one tap. The download works once and expires in 10 minutes.</p>
               </>
             ) : (
               <>
                 <p>1. Transfer the exact amount using any listed bank or wallet account, then upload your payment screenshot on this page.</p>
                 <p>2. The store owner verifies the payment. Only then is the order marked paid and your personalized PDF prepared.</p>
-                <p>3. After approval, unlock your ebook: your mobile number and email address are printed on every page, and a one-time download link that expires in 10 minutes is issued.</p>
+                <p>3. After approval, unlock your ebook: your mobile number and email address are printed on every page, and your one-time download, which expires in 10 minutes, is ready.</p>
               </>
             )}
           </CardContent>

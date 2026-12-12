@@ -1,12 +1,15 @@
 import { createHash } from 'crypto';
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 
+import { downloadCookieName, parseDownloadCookie } from '@/backend/downloads/cookie';
 import { getClientKey } from '@/backend/http/client-ip';
 import { logError } from '@/backend/lib/logger';
 import { rateLimit } from '@/backend/rate-limit/memory';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
 
 const TOKEN_PATTERN = /^[0-9a-f]{64}$/;
+const bodySchema = z.object({ purchaseId: z.string().uuid() });
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -26,14 +29,58 @@ function errorResponse(
   return NextResponse.json({ error }, { status, headers });
 }
 
-export async function GET(
-  request: Request,
-  { params }: { params: Promise<{ token: string }> },
-) {
-  const { token } = await params;
+function safeFilename(title: string | null): string {
+  const cleaned = (title ?? 'ebook')
+    .replace(/[^\p{L}\p{N} _-]+/gu, '')
+    .trim()
+    .slice(0, 80);
 
-  if (!TOKEN_PATTERN.test(token)) {
-    return errorResponse('Invalid link.', 400);
+  return `${cleaned || 'ebook'}.pdf`;
+}
+
+/**
+ * Hidden one-time download. The buyer presses "Download PDF"; the
+ * form POSTs only the purchase id, and the one-time token arrives
+ * in an httpOnly cookie set when the download was unlocked. The
+ * token never appears in page HTML, a copyable href, or a redirect:
+ * the PDF is streamed straight from private storage as an
+ * attachment. All previous protections stay: atomic one-time
+ * consumption, 10-minute expiry, download logging, refund
+ * revocation (order must still be paid).
+ */
+export async function POST(request: Request) {
+  let purchaseId: string | null = null;
+  const contentType = request.headers.get('content-type') ?? '';
+
+  try {
+    if (contentType.includes('application/json')) {
+      const parsed = bodySchema.safeParse(await request.json());
+      purchaseId = parsed.success ? parsed.data.purchaseId : null;
+    } else {
+      const form = await request.formData();
+      const parsed = bodySchema.safeParse({
+        purchaseId: form.get('purchaseId'),
+      });
+      purchaseId = parsed.success ? parsed.data.purchaseId : null;
+    }
+  } catch {
+    purchaseId = null;
+  }
+
+  if (!purchaseId) {
+    return errorResponse('Invalid download request.', 400);
+  }
+
+  const token = parseDownloadCookie(
+    request.headers.get('cookie'),
+    purchaseId,
+  );
+
+  if (!token || !TOKEN_PATTERN.test(token)) {
+    return errorResponse(
+      'This download has expired or was already used. Unlock your ebook again from your order page or library.',
+      410,
+    );
   }
 
   const clientKey = getClientKey(request.headers);
@@ -72,30 +119,30 @@ export async function GET(
 
   if (linkError) {
     logError('Download link lookup failed', { code: linkError.code });
-    return errorResponse('Could not validate link.', 500);
+    return errorResponse('Could not validate download.', 500);
   }
 
-  if (!link) {
-    return errorResponse('Link not found.', 404);
+  if (!link || link.purchase_id !== purchaseId) {
+    return errorResponse('Download not found.', 404);
   }
 
   if (link.revoked_at) {
     return errorResponse(
-      'This link has already been used. Contact the store owner for a new one.',
+      'This download has already been used. Unlock your ebook again from your library.',
       410,
     );
   }
 
   if (new Date(link.expires_at).getTime() <= Date.now()) {
     return errorResponse(
-      'This link has expired. Contact the store owner for a new one.',
+      'This download has expired. Unlock your ebook again from your library.',
       410,
     );
   }
 
   const { data: purchase, error: purchaseError } = await supabase
     .from('purchases')
-    .select('id,order_id,pdf_path,pdf_status')
+    .select('id,order_id,ebook_id,pdf_path,pdf_status')
     .eq('id', link.purchase_id)
     .maybeSingle();
 
@@ -123,29 +170,33 @@ export async function GET(
     return errorResponse('Download is not available.', 403);
   }
 
-  const { data: signedUrlData, error: signedUrlError } = await supabase.storage
+  // Fetch the file before consuming, so a storage failure does not
+  // burn the buyer's one-time download.
+  const { data: file, error: fileError } = await supabase.storage
     .from('purchases')
-    .createSignedUrl(purchase.pdf_path, 60);
+    .download(purchase.pdf_path);
 
-  if (signedUrlError || !signedUrlData?.signedUrl) {
-    logError('Signed URL failed', {
-      code: signedUrlError?.statusCode ?? signedUrlError?.name,
+  if (fileError || !file) {
+    logError('Download file fetch failed', {
+      code: fileError?.statusCode ?? fileError?.name,
     });
-    return errorResponse('Could not create download link.', 500);
+    return errorResponse('Could not prepare the download.', 500);
   }
 
-  // One-time use: atomically consume the link before redirecting. The
-  // conditional update wins for exactly one request; concurrent or repeat
-  // uses get a clear "already used" response instead of a fresh URL.
+  const { data: ebook } = await supabase
+    .from('ebooks')
+    .select('title')
+    .eq('id', purchase.ebook_id)
+    .maybeSingle();
+
+  // One-time use: atomically consume before streaming. Exactly one
+  // request wins; repeats get a clear "already used" response.
   const nowIso = new Date().toISOString();
   const { data: consumed, error: consumeError } = await supabase
     .from('download_links')
     .update({
       revoked_at: nowIso,
       last_used_at: nowIso,
-      // Download activity log (admin-visible): when the file was
-      // actually downloaded and from where, so suspicious patterns
-      // (e.g. a link used from an unexpected network) are visible.
       downloaded_at: nowIso,
       downloaded_ip: clientKey === 'unknown' ? null : clientKey,
       downloaded_user_agent:
@@ -158,17 +209,35 @@ export async function GET(
 
   if (consumeError) {
     logError('Download link consume failed', { code: consumeError.code });
-    return errorResponse('Could not validate link.', 500);
+    return errorResponse('Could not validate download.', 500);
   }
 
   if (!consumed) {
     return errorResponse(
-      'This link has already been used. Contact the store owner for a new one.',
+      'This download has already been used. Unlock your ebook again from your library.',
       410,
     );
   }
 
-  const response = NextResponse.redirect(signedUrlData.signedUrl, 302);
-  response.headers.set('Cache-Control', 'no-store');
+  const filename = safeFilename(ebook?.title ?? null);
+  const response = new NextResponse(file.stream(), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+
+  // Clear the one-time cookie so nothing reusable stays in the browser.
+  response.cookies.set(downloadCookieName(purchaseId), '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/api/downloads',
+    maxAge: 0,
+  });
+
   return response;
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState, useId } from 'react';
-import { AlertCircle, Download, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ShieldCheck } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import {
   prepareDeliveryAction,
   type DeliveryActionState,
 } from '@/backend/actions/delivery';
+import { DownloadPdfButton } from './download-pdf-button';
 
 const initialState: DeliveryActionState = { status: 'idle' };
 
@@ -50,19 +51,15 @@ export function OrderDeliveryPanel({
           <ShieldCheck aria-hidden="true" />
           <AlertTitle>Your ebook is unlocked</AlertTitle>
           <AlertDescription>
-            Your personalized copy is ready. Your download link expires on{' '}
-            {new Date(state.expiresAt).toLocaleString()}. Save the file before
-            the link expires.
+            Your personalized copy is ready. Press the button below to
+            download it before {new Date(state.expiresAt).toLocaleString()}.
           </AlertDescription>
         </Alert>
-        <Button render={<a href={state.downloadUrl} />}>
-          <Download aria-hidden="true" />
-          Download PDF
-        </Button>
+        <DownloadPdfButton purchaseId={state.purchaseId} />
         <p className="text-xs text-muted-foreground">
-          This link works once and expires in 10 minutes. It will not be
-          shown again. If it expires, contact the store owner to request a
-          new one.
+          This download works once and expires in 10 minutes. Save the
+          file on your device. If it expires, sign in to My Library to
+          unlock it again.
         </p>
       </div>
     );
@@ -72,7 +69,7 @@ export function OrderDeliveryPanel({
     return (
       <Alert>
         <AlertCircle aria-hidden="true" />
-        <AlertTitle>Download link already issued</AlertTitle>
+        <AlertTitle>Download already prepared</AlertTitle>
         <AlertDescription>{state.message}</AlertDescription>
       </Alert>
     );

@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { getAuthUser } from '@/backend/auth/admin';
+import { setDownloadCookie } from '@/backend/downloads/cookie';
 import { getClientKey } from '@/backend/http/client-ip';
 import {
   reissueLibraryDownload,
@@ -102,7 +103,7 @@ export async function signOutLibraryAction(): Promise<void> {
 export type LibraryDownloadState =
   | { status: 'idle' }
   | { status: 'error'; message: string }
-  | { status: 'success'; downloadUrl: string; expiresAt: string };
+  | { status: 'success'; purchaseId: string; expiresAt: string };
 
 type LibraryDownloadContext =
   | {
@@ -257,16 +258,18 @@ export async function unlockLibraryDownloadAction(
 
   switch (result.status) {
     case 'ok':
+      // Hidden download: token in an httpOnly cookie, button only.
+      await setDownloadCookie(result.purchaseId, result.token, result.expiresAt);
       return {
         status: 'success',
-        downloadUrl: `/api/downloads/${result.token}`,
+        purchaseId: result.purchaseId,
         expiresAt: result.expiresAt,
       };
     case 'link-already-issued':
       return {
         status: 'error',
         message:
-          'A download link was already issued for this ebook. Use \u201cRequest new download link\u201d to get a fresh one.',
+          'A download link was already issued for this ebook. Use \u201cRequest new download\u201d to prepare a fresh one.',
       };
     case 'preorder-not-released':
       return { status: 'error', message: preorderMessage(result.releaseAt) };
@@ -359,9 +362,11 @@ export async function requestLibraryDownloadAction(
 
   switch (result.status) {
     case 'ok':
+      // Hidden download: token in an httpOnly cookie, button only.
+      await setDownloadCookie(result.purchaseId, result.token, result.expiresAt);
       return {
         status: 'success',
-        downloadUrl: `/api/downloads/${result.token}`,
+        purchaseId: result.purchaseId,
         expiresAt: result.expiresAt,
       };
     case 'preorder-not-released':

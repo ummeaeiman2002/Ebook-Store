@@ -72,8 +72,8 @@ function ItemStateText({ item }: { item: LibraryItem }) {
     case 'issued':
       return (
         <p className="text-sm text-muted-foreground">
-          A download link has been issued for this ebook. Request a new
-          link anytime if yours has expired.
+          Your download was already prepared for this ebook. Request a
+          new download anytime if yours has expired.
         </p>
       );
     case 'ready':

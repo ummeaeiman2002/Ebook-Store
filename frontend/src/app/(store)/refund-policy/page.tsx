@@ -44,7 +44,7 @@ const sections = [
     body: [
       "Card payments are processed by Polar, our Merchant of Record. Approved card refunds are returned by Polar to the original payment method. Taxes collected by Polar are handled by Polar as part of the refund.",
       "JazzCash, Easypaisa, and bank transfer payments are verified manually by the store owner. Approved refunds for these payments are sent back to the same account or wallet number you paid from.",
-      "When a refund is completed, access to the ebook is revoked and download links stop working.",
+      "When a refund is completed, access to the ebook is revoked and downloads stop working.",
     ],
   },
   {

@@ -1,10 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { recordAdminAudit } from '@/backend/audit/service';
-import {
-  issueDownloadLink,
-  revokeActiveDownloadLinks,
-} from '@/backend/downloads/service';
+import { revokeActiveDownloadLinks } from '@/backend/downloads/service';
 import { reissueDownloadSchema } from '@/backend/downloads/validation';
 import { logError } from '@/backend/lib/logger';
 import { generatePersonalizedPdf } from '@/backend/pdf-generation/service';
@@ -12,20 +9,6 @@ import { checkAdminApi } from '@/backend/auth/admin';
 import { rateLimit } from '@/backend/rate-limit/memory';
 import { createSupabaseServerClient } from '@/backend/supabase/server';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
-
-function getAppOrigin(request: Request): string {
-  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
-
-  if (configured) {
-    try {
-      return new URL(configured).origin;
-    } catch {
-      // Fall back to the request origin.
-    }
-  }
-
-  return new URL(request.url).origin;
-}
 
 export async function POST(request: Request) {
   const auth = await checkAdminApi();
@@ -146,7 +129,7 @@ export async function POST(request: Request) {
 
   if (order.status !== 'paid') {
     return NextResponse.json(
-      { error: 'Purchase is not confirmed. Download links are locked.' },
+      { error: 'Purchase is not confirmed. Downloads are locked.' },
       { status: 403 },
     );
   }
@@ -160,7 +143,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            'This ebook is still on pre-order. Download links unlock on the release date.',
+            'This ebook is still on pre-order. Downloads unlock on the release date.',
         },
         { status: 409 },
       );
@@ -171,7 +154,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error:
-          'The buyer has not acknowledged the watermark notice yet. Wait for acknowledgement before issuing a link.',
+          'The buyer has not acknowledged the watermark notice yet. Wait for acknowledgement before resetting the download.',
       },
       { status: 409 },
     );
@@ -248,19 +231,25 @@ export async function POST(request: Request) {
 
   if (!revoked.ok) {
     return NextResponse.json(
-      { error: 'Could not revoke the previous link.' },
+      { error: 'Could not cancel the previous download.' },
       { status: 500 },
     );
   }
 
-  const issued = await issueDownloadLink(serviceClient, {
-    purchaseId: purchase.id,
-    createdBy: auth.user.id,
-  });
+  // Hidden download: no copyable link is created or shown. Clearing
+  // the issuance flag lets the buyer unlock again from their order
+  // page or library, where only a Download PDF button appears.
+  const { error: resetError } = await serviceClient
+    .from('purchases')
+    .update({ download_issued_at: null })
+    .eq('id', purchase.id);
 
-  if (issued.status !== 'ok') {
+  if (resetError) {
+    logError('Admin reissue: issuance reset failed', {
+      code: resetError.code,
+    });
     return NextResponse.json(
-      { error: 'Could not issue a new download link.' },
+      { error: 'Could not reset the buyer download.' },
       { status: 500 },
     );
   }
@@ -276,7 +265,7 @@ export async function POST(request: Request) {
       orderId: purchase.order_id,
       ebookId: purchase.ebook_id,
       pdfGenerated,
-      expiresAt: issued.expiresAt,
+      mode: 'buyer_unlock_reset',
     },
   });
 
@@ -284,7 +273,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error:
-          'A new link was issued, but the audit record could not be saved. Do not retry; check the audit log and reissue again only if needed.',
+          'The buyer download was reset, but the audit record could not be saved. Check the audit log before retrying.',
       },
       { status: 500, headers: { 'Cache-Control': 'no-store' } },
     );
@@ -292,8 +281,9 @@ export async function POST(request: Request) {
 
   return NextResponse.json(
     {
-      url: `${getAppOrigin(request)}/api/downloads/${issued.token}`,
-      expiresAt: issued.expiresAt,
+      ok: true,
+      message:
+        'Done. The previous download was cancelled. Ask the buyer to unlock the ebook again from their order page or library.',
     },
     { headers: { 'Cache-Control': 'no-store' } },
   );

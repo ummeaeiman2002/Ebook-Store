@@ -444,7 +444,7 @@ export default async function AdminOrderDetailPage({
                       <AlertDescription>
                         After payment is confirmed, the buyer must open their order page
                         and acknowledge the watermark notice. A purchase record is
-                        created at that point, and you can reissue links here.
+                        created at that point, and you can reset the buyer download here.
                       </AlertDescription>
                     </Alert>
                   ) : (
@@ -480,17 +480,18 @@ export default async function AdminOrderDetailPage({
                         <div className="space-y-2">
                           <ReissueDownloadButton purchaseId={purchase.id} />
                           <p className="text-xs text-muted-foreground">
-                            Reissuing revokes the previous link, creates a link valid for
-                            10 minutes, and records an audit entry.
+                            Resetting cancels the previous download and lets the
+                            buyer unlock again. No link is created or shown. The
+                            action is recorded in the audit log.
                           </p>
                         </div>
                       )}
 
                       <div className="space-y-2">
-                        <h3 className="text-sm font-medium">Link history</h3>
+                        <h3 className="text-sm font-medium">Download history</h3>
                         {item.links.length === 0 ? (
                           <p className="text-sm text-muted-foreground">
-                            No download links have been issued for this purchase yet.
+                            No downloads have been prepared for this purchase yet.
                           </p>
                         ) : (
                           <div className="overflow-x-auto rounded-lg border border-border">
