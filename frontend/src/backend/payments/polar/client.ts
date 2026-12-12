@@ -36,6 +36,23 @@ export type PolarCheckoutSession = {
   expiresAt: string | null;
 };
 
+/**
+ * Checkout URLs we redirect buyers to must be Polar's own HTTPS
+ * hosts. A compromised or spoofed API response must never bounce a
+ * buyer (with their payment intent) to an attacker's page.
+ */
+export function isAllowedPolarCheckoutUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' &&
+      (url.hostname === 'polar.sh' || url.hostname.endsWith('.polar.sh'))
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function polarRequest(
   config: PolarConfig,
   path: string,
@@ -156,7 +173,7 @@ export async function createPolarCheckoutSession(
 
   const parsed = checkoutResponseSchema.safeParse(data);
 
-  if (!parsed.success) {
+  if (!parsed.success || !isAllowedPolarCheckoutUrl(parsed.data.url)) {
     logError('Polar checkout response failed validation');
     return null;
   }

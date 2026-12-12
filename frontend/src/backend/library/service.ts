@@ -15,14 +15,24 @@ import { emailsMatch } from './validation';
 
 /**
  * The origin magic links point back to: the configured app origin
- * when set, otherwise the origin of the current request (forwarded
- * host/proto first, so proxied deployments still link correctly).
+ * when set. Outside production it falls back to the origin of the
+ * current request so local development works without configuration.
+ * In production an unset NEXT_PUBLIC_APP_URL refuses (null): falling
+ * back to x-forwarded-host would let a spoofed host header point
+ * sign-in links at an attacker's domain.
  */
-export function resolveAppOrigin(requestHeaders: Headers): string {
+export function resolveAppOrigin(requestHeaders: Headers): string | null {
   const configured = getConfiguredAppOrigin();
 
   if (configured) {
     return configured;
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    logError(
+      'Library magic link refused: NEXT_PUBLIC_APP_URL is not set in production',
+    );
+    return null;
   }
 
   const host =

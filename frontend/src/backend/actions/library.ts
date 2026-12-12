@@ -81,11 +81,17 @@ export async function requestMagicLinkAction(
     };
   }
 
-  await sendLibraryMagicLink(
-    supabase,
-    email,
-    resolveAppOrigin(requestHeaders),
-  );
+  const appOrigin = resolveAppOrigin(requestHeaders);
+
+  if (!appOrigin) {
+    // Generic message: never reveal the missing configuration.
+    return {
+      status: 'error',
+      message: 'Sign-in is not available right now. Please try again later.',
+    };
+  }
+
+  await sendLibraryMagicLink(supabase, email, appOrigin);
 
   return { status: 'sent', message: MAGIC_LINK_SENT_MESSAGE };
 }

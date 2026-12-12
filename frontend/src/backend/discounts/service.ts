@@ -78,7 +78,8 @@ export async function validateDiscountCode(
   input: { code: string; ebookId: string | null; now?: Date },
 ): Promise<DiscountValidation> {
   const normalized = normalizeDiscountCode(input.code);
-  if (!normalized) {
+  // Real codes are at most 32 chars; anything longer is probing.
+  if (!normalized || normalized.length > 64) {
     return { status: 'not-found' };
   }
 

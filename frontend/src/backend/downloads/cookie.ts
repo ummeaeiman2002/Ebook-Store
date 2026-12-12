@@ -26,7 +26,7 @@ export async function setDownloadCookie(
   store.set(downloadCookieName(purchaseId), token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    sameSite: 'strict',
     path: '/api/downloads',
     maxAge,
   });

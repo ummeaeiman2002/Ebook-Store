@@ -28,6 +28,7 @@ import { logError } from '@/backend/lib/logger';
 import { rateLimit } from '@/backend/rate-limit/memory';
 import { createSupabaseServerClient } from '@/backend/supabase/server';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
+import { isUuid } from '@/backend/lib/uuid';
 
 export type OrderFormState =
   | { status: 'idle' }
@@ -49,6 +50,18 @@ async function maybeSendLibraryMagicLink(
     return false;
   }
 
+  // Same per-email cap as the library login form, so checkout cannot
+  // be used to spam magic-link emails past that limit.
+  const emailLimit = rateLimit(
+    `library-login:email:${email.trim().toLowerCase()}`,
+    3,
+    30 * 60 * 1000,
+  );
+
+  if (!emailLimit.ok) {
+    return false;
+  }
+
   try {
     const supabase = await createSupabaseServerClient();
 
@@ -56,11 +69,13 @@ async function maybeSendLibraryMagicLink(
       return false;
     }
 
-    const sent = await sendLibraryMagicLink(
-      supabase,
-      email,
-      resolveAppOrigin(await headers()),
-    );
+    const appOrigin = resolveAppOrigin(await headers());
+
+    if (!appOrigin) {
+      return false;
+    }
+
+    const sent = await sendLibraryMagicLink(supabase, email, appOrigin);
 
     return sent.ok;
   } catch {
@@ -277,14 +292,18 @@ export async function validateDiscountAction(
   const bundleId = formData.get('bundleId');
   const code = formData.get('discountCode');
 
-  if (typeof code !== 'string' || !code.trim()) {
+  if (typeof code !== 'string' || !code.trim() || code.trim().length > 64) {
     return { status: 'error', message: 'Enter a discount code first.' };
   }
 
   const isBundle = typeof bundleId === 'string' && bundleId.trim() !== '';
 
-  if (!isBundle && typeof ebookId !== 'string') {
-    return { status: 'error', message: 'Enter a discount code first.' };
+  if (isBundle && !isUuid(bundleId)) {
+    return { status: 'error', message: 'This bundle is not available.' };
+  }
+
+  if (!isBundle && !isUuid(ebookId)) {
+    return { status: 'error', message: 'This ebook is not available.' };
   }
 
   const requestHeaders = await headers();

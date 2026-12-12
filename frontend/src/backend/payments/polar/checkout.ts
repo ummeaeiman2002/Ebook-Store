@@ -8,6 +8,7 @@ import type { OrderStatus } from '@/types/domain';
 import {
   createPolarCheckoutSession,
   createPolarProduct,
+  isAllowedPolarCheckoutUrl,
 } from './client';
 
 type CheckoutOrderRow = {
@@ -47,7 +48,13 @@ export type EnsurePolarCheckoutResult =
 const PENDING_ORDER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 function checkoutStillValid(row: CheckoutOrderRow): boolean {
-  if (!row.polar_checkout_id || !row.polar_checkout_url) {
+  if (
+    !row.polar_checkout_id ||
+    !row.polar_checkout_url ||
+    // A stored URL outside Polar's hosts is never handed to a buyer;
+    // a fresh session is created instead.
+    !isAllowedPolarCheckoutUrl(row.polar_checkout_url)
+  ) {
     return false;
   }
 

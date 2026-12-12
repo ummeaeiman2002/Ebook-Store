@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 
 import { checkAdminApi } from '@/backend/auth/admin';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
+import { isUuid } from '@/backend/lib/uuid';
 import {
   createDiscountCode,
   deleteDiscountCode,
@@ -88,7 +89,7 @@ export async function toggleDiscountCodeAction(formData: FormData): Promise<void
 
   const id = formData.get('id');
   const active = formData.get('active') === 'true';
-  if (typeof id !== 'string' || !id) {
+  if (!isUuid(id)) {
     return;
   }
 
@@ -103,7 +104,7 @@ export async function deleteDiscountCodeAction(formData: FormData): Promise<void
   }
 
   const id = formData.get('id');
-  if (typeof id !== 'string' || !id) {
+  if (!isUuid(id)) {
     return;
   }
 

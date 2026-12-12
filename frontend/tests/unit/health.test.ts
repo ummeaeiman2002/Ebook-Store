@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getHealth } from '@/backend/health/service';
+import { getHealth, resetHealthCache } from '@/backend/health/service';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
 
 vi.mock('@/backend/supabase/service-role', () => ({
@@ -26,6 +26,7 @@ function fakeDbClient(error: { code: string } | null) {
 const originalEnv = { ...process.env };
 
 beforeEach(() => {
+  resetHealthCache();
   delete process.env.MANUAL_PAYMENT_ENABLED;
   delete process.env.MANUAL_PAYMENT_ACCOUNT_NAME;
   delete process.env.MANUAL_PAYMENT_ACCOUNT_NUMBER;
@@ -99,5 +100,20 @@ describe('getHealth', () => {
     expect(result.checks.database).toBe('ok');
     expect(result.checks.payments).toBe('configured');
     expect(typeof result.checkedAt).toBe('string');
+  });
+
+  it('caches the result for ~30s instead of re-checking the database', async () => {
+    const client = fakeDbClient(null);
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(client as never);
+
+    const first = await getHealth();
+    // Even if the database would now fail, the cached result is served.
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(
+      fakeDbClient({ code: 'ECONNREFUSED' }) as never,
+    );
+    const second = await getHealth();
+
+    expect(second).toBe(first);
+    expect(createSupabaseServiceRoleClient).toHaveBeenCalledTimes(1);
   });
 });

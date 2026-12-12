@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { checkAdminApi } from '@/backend/auth/admin';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
 import { normalizeOptionalPath } from '@/backend/ebooks/validation';
+import { isUuid } from '@/backend/lib/uuid';
 import { bundleInputSchema, deleteBundle, saveBundle } from './service';
 
 export type BundleFormState =
@@ -42,6 +43,10 @@ export async function saveBundleAction(
     typeof bundleIdRaw === 'string' && bundleIdRaw.trim()
       ? bundleIdRaw.trim()
       : undefined;
+
+  if (bundleId !== undefined && !isUuid(bundleId)) {
+    return { status: 'error', message: 'This bundle no longer exists.' };
+  }
 
   const parsed = bundleInputSchema.safeParse({
     name: formData.get('name'),
@@ -98,7 +103,7 @@ export async function deleteBundleAction(formData: FormData): Promise<void> {
   }
 
   const id = formData.get('id');
-  if (typeof id !== 'string' || !id) {
+  if (!isUuid(id)) {
     return;
   }
 

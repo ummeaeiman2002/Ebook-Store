@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { logError } from '@/backend/lib/logger';
 import { slugSchema } from '@/backend/ebooks/validation';
+import { COVER_PATH_REGEX } from '@/features/ebooks/constants';
 import {
   bundlePricingIssueMessage,
   computeBundleSavings,
@@ -62,7 +63,7 @@ export const bundleInputSchema = z.object({
   status: z.enum(['draft', 'published', 'archived']),
   cover_path: z
     .string()
-    .max(500, 'Upload the cover again.')
+    .regex(COVER_PATH_REGEX, 'Upload the cover again.')
     .nullable()
     .optional()
     .transform((value) => value ?? null),

@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { getSupabasePublicConfig } from "@/lib/env";
+import { supabaseAuthCookieOptions } from "@/lib/supabase/cookie-options";
 
 const LOGIN_PATH = "/admin/login";
 const LIBRARY_LOGIN_PATH = "/library/login";
@@ -12,6 +13,7 @@ function createProxySupabaseClient(
   onCookies: (response: NextResponse) => void,
 ) {
   return createServerClient(config.url, config.anonKey, {
+    cookieOptions: supabaseAuthCookieOptions(),
     cookies: {
       getAll() {
         return request.cookies.getAll();

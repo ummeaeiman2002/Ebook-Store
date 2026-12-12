@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { checkAdminApi } from '@/backend/auth/admin';
+import { isCrossOriginRequest } from '@/backend/http/origin';
 import { checkPdf } from '@/backend/pdf-check/service';
 import { rateLimit } from '@/backend/rate-limit/memory';
 
@@ -16,6 +17,10 @@ function json(body: unknown, status = 200): NextResponse {
 }
 
 export async function POST(request: Request) {
+  if (isCrossOriginRequest(request)) {
+    return json({ error: 'Forbidden' }, 403);
+  }
+
   const auth = await checkAdminApi();
 
   if (!auth.ok) {

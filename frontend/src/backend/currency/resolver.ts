@@ -2,15 +2,37 @@ import 'server-only';
 
 import { cookies, headers } from 'next/headers';
 
+import {
+  getTrustedEdge,
+  trustEitherEdge,
+  type TrustedEdge,
+} from '@/backend/config/trusted-edge';
 import type { StoreCurrency } from '@/types/domain';
 
 export const CURRENCY_COOKIE = 'store_currency';
 export const CURRENCY_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
-// Only platform-set geo headers are trusted. The deployment platform
-// (Vercel/Cloudflare) overwrites these at the edge; a generic
-// "x-country-code" header is client-spoofable and is not accepted.
-const GEO_COUNTRY_HEADERS = ['x-vercel-ip-country', 'cf-ipcountry'];
+// Only the pinned platform's geo header is trusted (TRUSTED_EDGE, see
+// backend/config/trusted-edge). The platform in front of the app
+// overwrites its own header at the edge; the other platform's header
+// (and any generic "x-country-code") is client-spoofable and could
+// unlock Pakistan-only PKR pricing, so it is never accepted.
+function geoCountryHeaders(edge: TrustedEdge): string[] {
+  if (edge === 'vercel') {
+    return ['x-vercel-ip-country'];
+  }
+
+  if (edge === 'cloudflare') {
+    return ['cf-ipcountry'];
+  }
+
+  // Unset outside production: either platform (local development).
+  // Unset in production / invalid value: neither; unknown geo fails
+  // closed to USD-only below.
+  return trustEitherEdge(edge)
+    ? ['x-vercel-ip-country', 'cf-ipcountry']
+    : [];
+}
 
 export function parseStoreCurrency(
   value: string | null | undefined,
@@ -20,9 +42,12 @@ export function parseStoreCurrency(
   return normalized === 'PKR' || normalized === 'USD' ? normalized : null;
 }
 
-/** Best-effort buyer country from edge/CDN headers. Never trusted for authz. */
-export function detectRequestCountry(requestHeaders: Headers): string | null {
-  for (const name of GEO_COUNTRY_HEADERS) {
+/** Best-effort buyer country from the trusted edge header. Never trusted for authz. */
+export function detectRequestCountry(
+  requestHeaders: Headers,
+  edge: TrustedEdge = getTrustedEdge(),
+): string | null {
+  for (const name of geoCountryHeaders(edge)) {
     const value = requestHeaders.get(name)?.trim().toUpperCase();
 
     if (value && /^[A-Z]{2}$/.test(value)) {

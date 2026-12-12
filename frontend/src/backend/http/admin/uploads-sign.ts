@@ -4,11 +4,16 @@ import {
 } from "@/features/ebooks/constants";
 import { uploadSignSchema } from "@/backend/ebooks/validation";
 import { checkAdminApi } from "@/backend/auth/admin";
+import { isCrossOriginRequest } from "@/backend/http/origin";
 import { logError } from "@/backend/lib/logger";
 import { rateLimit } from "@/backend/rate-limit/memory";
 import { createSupabaseServerClient } from "@/backend/supabase/server";
 
 export async function POST(request: Request) {
+  if (isCrossOriginRequest(request)) {
+    return Response.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   const auth = await checkAdminApi();
 
   if (!auth.ok) {

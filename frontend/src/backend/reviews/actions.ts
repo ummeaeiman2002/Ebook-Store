@@ -7,6 +7,8 @@ import { checkAdminApi } from '@/backend/auth/admin';
 import { getClientKey } from '@/backend/http/client-ip';
 import { rateLimit } from '@/backend/rate-limit/memory';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
+import { isUuid } from '@/backend/lib/uuid';
+import { SLUG_REGEX } from '@/features/ebooks/constants';
 import {
   reviewInputSchema,
   setReviewStatus,
@@ -25,7 +27,7 @@ export async function submitReviewAction(
   const ebookId = formData.get('ebookId');
   const ebookSlug = formData.get('ebookSlug');
 
-  if (typeof ebookId !== 'string' || !ebookId) {
+  if (!isUuid(ebookId)) {
     return { status: 'error', message: 'This ebook is not available.' };
   }
 
@@ -69,7 +71,11 @@ export async function submitReviewAction(
 
   switch (result.status) {
     case 'ok':
-      if (typeof ebookSlug === 'string' && ebookSlug) {
+      if (
+        typeof ebookSlug === 'string' &&
+        ebookSlug.length <= 120 &&
+        SLUG_REGEX.test(ebookSlug)
+      ) {
         revalidatePath(`/ebooks/${ebookSlug}`);
       }
       return {
@@ -116,7 +122,7 @@ export async function moderateReviewAction(formData: FormData): Promise<void> {
   const id = formData.get('id');
   const status = formData.get('status');
 
-  if (typeof id !== 'string' || !id) {
+  if (!isUuid(id)) {
     return;
   }
 

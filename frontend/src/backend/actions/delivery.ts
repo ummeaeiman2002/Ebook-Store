@@ -9,6 +9,7 @@ import { getOrderByNumber, getOrderItems } from '@/backend/orders/queries';
 import { acknowledgeDeliverySchema } from '@/backend/orders/validation';
 import { rateLimit } from '@/backend/rate-limit/memory';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
+import { isUuid } from '@/backend/lib/uuid';
 
 export type DeliveryActionState =
   | { status: 'idle' }
@@ -43,6 +44,10 @@ export async function prepareDeliveryAction(
     typeof ebookIdRaw === 'string' && ebookIdRaw.trim()
       ? ebookIdRaw.trim()
       : undefined;
+
+  if (ebookId !== undefined && !isUuid(ebookId)) {
+    return { status: 'error', message: 'Invalid request.' };
+  }
   const requestHeaders = await headers();
   const clientKey = getClientKey(requestHeaders);
 

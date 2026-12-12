@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { downloadCookieName, parseDownloadCookie } from '@/backend/downloads/cookie';
 import { getClientKey } from '@/backend/http/client-ip';
+import { isCrossOriginRequest } from '@/backend/http/origin';
 import { logError } from '@/backend/lib/logger';
 import { rateLimit } from '@/backend/rate-limit/memory';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
@@ -49,6 +50,10 @@ function safeFilename(title: string | null): string {
  * revocation (order must still be paid).
  */
 export async function POST(request: Request) {
+  if (isCrossOriginRequest(request)) {
+    return errorResponse('Forbidden', 403);
+  }
+
   let purchaseId: string | null = null;
   const contentType = request.headers.get('content-type') ?? '';
 
@@ -234,7 +239,7 @@ export async function POST(request: Request) {
   response.cookies.set(downloadCookieName(purchaseId), '', {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    sameSite: 'strict',
     path: '/api/downloads',
     maxAge: 0,
   });

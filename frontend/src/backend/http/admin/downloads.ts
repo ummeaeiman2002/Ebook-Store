@@ -6,11 +6,16 @@ import { reissueDownloadSchema } from '@/backend/downloads/validation';
 import { logError } from '@/backend/lib/logger';
 import { generatePersonalizedPdf } from '@/backend/pdf-generation/service';
 import { checkAdminApi } from '@/backend/auth/admin';
+import { isCrossOriginRequest } from '@/backend/http/origin';
 import { rateLimit } from '@/backend/rate-limit/memory';
 import { createSupabaseServerClient } from '@/backend/supabase/server';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
 
 export async function POST(request: Request) {
+  if (isCrossOriginRequest(request)) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
+
   const auth = await checkAdminApi();
 
   if (!auth.ok) {
