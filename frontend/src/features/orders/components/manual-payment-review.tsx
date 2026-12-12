@@ -42,8 +42,12 @@ export function ManualPaymentReview({
     <div className="space-y-3 rounded-lg border border-border p-3">
       <p className="text-sm font-medium">Verify this payment</p>
       <p className="text-xs text-muted-foreground">
-        Check your bank or wallet statement before approving. Approving marks
-        the order paid and unlocks the buyer&apos;s download flow.
+        Always compare the screenshot, amount, and transaction reference
+        with your own bank or wallet statement before approving. No
+        warning above does not mean the payment is verified; the
+        automatic check only compares what the buyer typed with the
+        order. Approving marks the order paid and unlocks the
+        buyer&apos;s download flow.
       </p>
 
       {approveState.status === 'error' && (

@@ -256,10 +256,16 @@ reissue in production.
 Owner decision (2026-12-12): launch with manual payments only, card
 payments later. `CARD_PAYMENTS_ENABLED=false` (the default) hides
 every card/Polar option, rejects new card checkout creation
-server-side, and switches buyer wording to manual payment. Polar
-webhook events are still processed for safety. After Polar review
-approval, set `CARD_PAYMENTS_ENABLED=true` in hosting settings to
-turn card payments on; no code change is needed.
+server-side, closes the USD manual-proof route once card is on (and
+vice versa), and switches buyer wording to manual payment. Polar
+refund webhook events are still processed for safety, but a card
+checkout created before the switch was turned off that still settles
+at Polar does NOT mark the order paid or unlock the ebook: the
+webhook queues a `card_disabled_payment_refund_needed` audit entry
+and acknowledges the event, and the owner refunds that payment in
+the Polar dashboard. After Polar review approval, set
+`CARD_PAYMENTS_ENABLED=true` in hosting settings to turn card
+payments on; no code change is needed.
 
 While card is off:
 

@@ -192,7 +192,13 @@ export async function submitManualPaymentAction(
       return {
         status: 'error',
         message:
-          'This transaction reference or screenshot was already used for another order. Each payment can only be used once. If you paid again, submit the new receipt.',
+          'This transaction reference or screenshot was already used for another order. Each payment can only be used once. If you paid again, submit the new receipt. If this payment was for a cancelled or rejected order, contact support with your transaction ID instead of paying again.',
+      };
+    case 'card-route':
+      return {
+        status: 'error',
+        message:
+          'This USD order is paid by card. Please use the card payment button on your order page. If you already sent a bank transfer for this order, do not pay again: contact support with your transaction ID.',
       };
     case 'email-mismatch':
       return {

@@ -113,8 +113,11 @@ export type ResolvedStoreCurrency = {
 /**
  * Pure resolution core. A known non-PK country is always charged in USD:
  * the cookie can never move an international visitor into PKR checkout or
- * the Pakistan-only manual payment route. Pakistan (or unknown geo) keeps
- * the buyer's explicit cookie choice, then the geo default, then PKR.
+ * the Pakistan-only manual payment route. In production a PKR cookie is
+ * honoured only with a confirmed PK geo country: unknown geo (for
+ * example TRUSTED_EDGE unset, so no geo header is trusted) fails closed
+ * to USD and a self-set cookie cannot bypass it. Outside production
+ * unknown geo keeps the buyer's cookie choice for local development.
  */
 export function resolveStoreCurrencyFrom(
   cookieValue: string | null | undefined,
@@ -126,7 +129,14 @@ export function resolveStoreCurrencyFrom(
 
   const cookieCurrency = parseStoreCurrency(cookieValue);
 
-  if (cookieCurrency) {
+  if (
+    cookieCurrency &&
+    !(
+      cookieCurrency === 'PKR' &&
+      country !== 'PK' &&
+      process.env.NODE_ENV === 'production'
+    )
+  ) {
     return { currency: cookieCurrency, country, source: 'cookie' };
   }
 

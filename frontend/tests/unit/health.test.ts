@@ -39,6 +39,7 @@ beforeEach(() => {
   delete process.env.BANK_ACCOUNT_TITLE;
   delete process.env.BANK_IBAN;
   delete process.env.MANUAL_PAYMENT_INTL_ENABLED;
+  delete process.env.TRUSTED_EDGE;
 });
 
 afterEach(() => {
@@ -106,6 +107,24 @@ describe('getHealth', () => {
     expect(result.checks.database).toBe('ok');
     expect(result.checks.payments).toBe('configured');
     expect(typeof result.checkedAt).toBe('string');
+  });
+
+  it('warns and degrades in production when TRUSTED_EDGE is unset', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    process.env.MANUAL_PAYMENT_ACCOUNT_NAME = 'Store Owner';
+    process.env.MANUAL_PAYMENT_ACCOUNT_NUMBER = '03001234567';
+    process.env.BANK_ACCOUNT_TITLE = 'Store Owner';
+    process.env.BANK_IBAN = 'PK00TEST0000000000000000';
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(
+      fakeDbClient(null) as never,
+    );
+
+    const result = await getHealth();
+
+    expect(result.checks.payments).toBe('configured');
+    expect(result.warnings).toContain('trusted_edge_unset');
+    expect(result.status).toBe('degraded');
+    vi.unstubAllEnvs();
   });
 
   it('caches the result for ~30s instead of re-checking the database', async () => {

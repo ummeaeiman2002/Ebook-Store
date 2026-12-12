@@ -5,6 +5,7 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 
+import { isCardPaymentsEnabled } from '@/backend/config/env';
 import { recordDiscountUse } from '@/backend/discounts/service';
 import { sendOrderReceipt } from '@/backend/email/service';
 import { revokeOrderDownloadLinks } from '@/backend/downloads/service';
@@ -680,6 +681,37 @@ export async function processPolarWebhook(
 
   if (order.polar_order_id && order.polar_order_id !== polarOrder.id) {
     return { status: 'invalid', reason: 'order already paid by another payment' };
+  }
+
+  // Card switch off (manual-only launch): a checkout created before
+  // the switch was turned off can still settle at Polar. The money
+  // was taken, but the store is not selling by card, so do not mark
+  // the order paid or unlock anything. Queue a refund-needed entry
+  // for the owner to refund in Polar and acknowledge (200) so Polar
+  // stops retrying. Refund events above still process normally.
+  if (!isCardPaymentsEnabled()) {
+    logWarn('Polar webhook: card payment settled while card switch is off', {
+      orderNumber: order.order_number,
+      polarOrderId: polarOrder.id,
+    });
+    await insertAuditEntry(supabase, {
+      action: 'card_disabled_payment_refund_needed',
+      orderId: order.id,
+      metadata: {
+        polar_order_id: polarOrder.id,
+        order_status: order.status,
+        amount_usd_cents: order.amount_usd_cents,
+        polar_subtotal_amount: polarOrder.subtotal_amount ?? null,
+        polar_total_amount: polarOrder.total_amount ?? null,
+      },
+    });
+    await recordWebhookEvent(supabase, {
+      webhookId: args.webhookId,
+      eventType: type,
+      polarOrderId: polarOrder.id,
+      orderId: order.id,
+    });
+    return { status: 'ok', action: 'refund-needed' };
   }
 
   // Checkout-id mismatch: a buyer can end up paying through a second

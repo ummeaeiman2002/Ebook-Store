@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { processPolarWebhook } from '@/backend/payments/polar/webhook';
 
@@ -206,6 +206,14 @@ function paidState(): {
 }
 
 describe('processPolarWebhook refunds', () => {
+  beforeEach(() => {
+    process.env.CARD_PAYMENTS_ENABLED = 'true';
+  });
+
+  afterEach(() => {
+    delete process.env.CARD_PAYMENTS_ENABLED;
+  });
+
   it('flips a paid order to refunded and revokes download links on refund.created', async () => {
     const state = paidState();
 
@@ -332,5 +340,37 @@ describe('processPolarWebhook refunds', () => {
     // Found via the stored checkout id with no metadata: the normal
     // path, no mismatch.
     expect(result).toEqual({ status: 'ok', action: 'paid' });
+  });
+
+  it('does not mark paid when a pre-existing checkout settles with the card switch off', async () => {
+    delete process.env.CARD_PAYMENTS_ENABLED;
+    const state = paidState();
+    state.orders[0].status = 'pending_payment';
+    state.orders[0].polar_order_id = null;
+
+    const result = await processPolarWebhook(fakeSupabase(state), {
+      webhookId: 'wh_6',
+      rawEvent: {
+        type: 'order.paid',
+        data: {
+          id: 'polar_order_9',
+          status: 'paid',
+          currency: 'usd',
+          subtotal_amount: 499,
+          discount_amount: 0,
+          checkout_id: 'checkout_1',
+          metadata: {
+            order_id: '11111111-1111-4111-8111-111111111111',
+          },
+        },
+      },
+    });
+
+    expect(result).toEqual({ status: 'ok', action: 'refund-needed' });
+    expect(state.orders[0].status).toBe('pending_payment');
+    expect(state.audits.map((audit) => audit.action)).toEqual([
+      'card_disabled_payment_refund_needed',
+    ]);
+    expect(state.events).toHaveLength(1);
   });
 });

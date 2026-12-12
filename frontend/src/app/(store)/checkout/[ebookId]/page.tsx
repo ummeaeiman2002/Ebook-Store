@@ -22,6 +22,7 @@ import { EbookCover } from '@/features/ebooks/components/ebook-cover';
 import { formatStorePrice } from '@/features/ebooks/format';
 import { formatReleaseDate, resolveEbookPrice } from '@/features/ebooks/price';
 import { createSupabaseServerClient } from '@/backend/supabase/server';
+import { isCardPaymentsEnabled } from '@/backend/config/env';
 import { resolveStoreCurrency } from '@/backend/currency/resolver';
 import { buildLocalPriceDisplay } from '@/backend/currency/display';
 import { logError } from '@/backend/lib/logger';
@@ -171,9 +172,11 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              {price.currency === 'USD'
+              {price.currency === 'USD' && isCardPaymentsEnabled()
                 ? 'After creating your order, you will pay securely by card. Your personalized download unlocks as soon as the payment is confirmed.'
-                : 'After creating your order, you will get bank transfer / JazzCash / Easypaisa instructions. Send the payment from your app, upload the screenshot, and the store owner will verify it before your download unlocks.'}
+                : price.currency === 'USD'
+                  ? 'After creating your order, you will get bank transfer instructions. Send the USD amount by bank transfer, upload the screenshot, and the store owner will verify it before your download unlocks.'
+                  : 'After creating your order, you will get bank transfer / JazzCash / Easypaisa instructions. Send the payment from your app, upload the screenshot, and the store owner will verify it before your download unlocks.'}
             </p>
             <SecurePaymentNote currency={price.currency} />
           </CardContent>

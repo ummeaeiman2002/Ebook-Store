@@ -5,6 +5,7 @@ import {
   getPolarConfig,
   isCardPaymentsEnabled,
 } from '@/backend/config/env';
+import { getTrustedEdge } from '@/backend/config/trusted-edge';
 import { logError } from '@/backend/lib/logger';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
 
@@ -14,8 +15,29 @@ export type HealthResult = {
     database: 'ok' | 'unconfigured' | 'unreachable';
     payments: 'configured' | 'unconfigured';
   };
+  /**
+   * Non-secret configuration warnings, for example
+   * 'trusted_edge_unset' when production has no pinned edge
+   * platform: geo fails closed to USD-only, so Pakistan buyers lose
+   * PKR/manual payment until TRUSTED_EDGE is set.
+   */
+  warnings: string[];
   checkedAt: string;
 };
+
+function healthWarnings(): string[] {
+  const warnings: string[] = [];
+
+  if (
+    process.env.NODE_ENV === 'production' &&
+    getTrustedEdge() !== 'vercel' &&
+    getTrustedEdge() !== 'cloudflare'
+  ) {
+    warnings.push('trusted_edge_unset');
+  }
+
+  return warnings;
+}
 
 const HEALTH_CACHE_MS = 30_000;
 
@@ -54,6 +76,7 @@ export async function getHealth(): Promise<HealthResult> {
 
 async function computeHealth(): Promise<HealthResult> {
   const checkedAt = new Date().toISOString();
+  const warnings = healthWarnings();
   // Every live payment route must be configured for a green light.
   // Manual-only launch: PKR manual + international bank manual.
   // When the card switch is on, Polar must be configured too.
@@ -69,6 +92,7 @@ async function computeHealth(): Promise<HealthResult> {
     return {
       status: 'degraded',
       checks: { database: 'unconfigured', payments },
+      warnings,
       checkedAt,
     };
   }
@@ -83,13 +107,18 @@ async function computeHealth(): Promise<HealthResult> {
     return {
       status: 'degraded',
       checks: { database: 'unreachable', payments },
+      warnings,
       checkedAt,
     };
   }
 
   return {
-    status: payments === 'configured' ? 'ok' : 'degraded',
+    status:
+      payments === 'configured' && warnings.length === 0
+        ? 'ok'
+        : 'degraded',
     checks: { database: 'ok', payments },
+    warnings,
     checkedAt,
   };
 }

@@ -33,6 +33,15 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  experimental: {
+    serverActions: {
+      // Payment screenshots are advertised up to 5 MB; the default
+      // 1 MB server-action body limit would reject them. 6 MB leaves
+      // room for multipart overhead; the screenshot validator still
+      // enforces the exact 5 MB file cap server-side.
+      bodySizeLimit: '6mb',
+    },
+  },
   images: {
     remotePatterns: [
       {

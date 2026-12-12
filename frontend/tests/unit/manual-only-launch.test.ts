@@ -142,6 +142,7 @@ const ENV_KEYS = [
   'NEXT_PUBLIC_APP_URL',
   'MANUAL_PAYMENT_ACCOUNT_NAME',
   'MANUAL_PAYMENT_JAZZCASH_NUMBER',
+  'MANUAL_PAYMENT_ENABLED',
   'MANUAL_PAYMENT_INTL_ENABLED',
   'BANK_ACCOUNT_TITLE',
   'BANK_NAME',
@@ -261,7 +262,104 @@ describe('international manual payment (USD remittance)', () => {
     );
   });
 
-  it('requires the USD stated amount for USD orders', async () => {
+  it('persists BOTH stated amounts exactly as entered (cross-currency visible)', async () => {
+    const { client, store } = fakeSupabase({
+      orders: [orderRow()],
+      ebooks: [ebookRow()],
+      manual_payment_submissions: [],
+    });
+
+    const result = await submitManualPayment(client, {
+      ...input,
+      statedAmountPkr: 800,
+      statedAmountUsdCents: 499,
+    });
+
+    expect(result.status).toBe('ok');
+    expect(store.manual_payment_submissions[0]).toMatchObject({
+      stated_amount_pkr: 800,
+      stated_amount_usd_cents: 499,
+    });
+  });
+
+  it('accepts a PKR-only stated amount on a USD order so the fraud check can flag it', async () => {
+    const { client, store } = fakeSupabase({
+      orders: [orderRow({ checkout_country: 'GB' })],
+      ebooks: [ebookRow()],
+      manual_payment_submissions: [],
+    });
+
+    const result = await submitManualPayment(client, {
+      ...input,
+      statedAmountPkr: 800,
+      statedAmountUsdCents: undefined,
+    });
+
+    expect(result.status).toBe('ok');
+    expect(store.manual_payment_submissions[0]).toMatchObject({
+      stated_amount_pkr: 800,
+      stated_amount_usd_cents: null,
+    });
+
+    const mismatch = checkManualPaymentMismatch({
+      order: {
+        currency: 'USD',
+        amount_pkr: null,
+        amount_usd_cents: 499,
+        checkout_country: 'GB',
+      },
+      submission: {
+        payment_method: 'bank_transfer',
+        stated_amount_pkr: 800,
+        stated_amount_usd_cents: null,
+      },
+    });
+    expect(mismatch.mismatch).toBe(true);
+    expect(mismatch.reasons.join(' ')).toMatch(/did not enter a USD amount/);
+  });
+
+  it('rejects USD manual proofs when card payments are on (card-route)', async () => {
+    process.env.CARD_PAYMENTS_ENABLED = 'true';
+    const { client, store } = fakeSupabase({
+      orders: [orderRow()],
+      ebooks: [ebookRow()],
+      manual_payment_submissions: [],
+    });
+
+    const result = await submitManualPayment(client, input);
+
+    expect(result.status).toBe('card-route');
+    expect(store.manual_payment_submissions).toHaveLength(0);
+  });
+
+  it('blocks recycling a rejected proof onto a different order, allows same-order resubmit', async () => {
+    const rejected = {
+      id: 'sub-old',
+      order_id: 'other-order',
+      reference: 'SWIFTREF99',
+      screenshot_sha256: 'b'.repeat(64),
+      status: 'rejected',
+    };
+    const foreign = fakeSupabase({
+      orders: [orderRow()],
+      ebooks: [ebookRow()],
+      manual_payment_submissions: [rejected],
+    });
+    expect((await submitManualPayment(foreign.client, input)).status).toBe(
+      'duplicate-proof',
+    );
+
+    const sameOrder = fakeSupabase({
+      orders: [orderRow()],
+      ebooks: [ebookRow()],
+      manual_payment_submissions: [{ ...rejected, order_id: ORDER_ID }],
+    });
+    expect((await submitManualPayment(sameOrder.client, input)).status).toBe(
+      'ok',
+    );
+  });
+
+  it('requires at least one stated amount', async () => {
     const { client } = fakeSupabase({
       orders: [orderRow()],
       ebooks: [ebookRow()],
@@ -463,5 +561,136 @@ describe('manual approval fraud check (mismatch)', () => {
     });
     expect(confirmed.status).toBe('ok');
     expect(store.orders[0].status).toBe('paid');
+  });
+});
+
+describe('manual switch parsing (fail-closed)', () => {
+  it('unset or exactly true enables; everything else disables', () => {
+    expect(getManualPaymentConfig('PKR')).not.toBeNull();
+    process.env.MANUAL_PAYMENT_ENABLED = 'true';
+    expect(getManualPaymentConfig('PKR')).not.toBeNull();
+    for (const value of ['false', '0', 'no', 'off', 'yes', '1', 'enabled']) {
+      process.env.MANUAL_PAYMENT_ENABLED = value;
+      expect(getManualPaymentConfig('PKR')).toBeNull();
+    }
+    delete process.env.MANUAL_PAYMENT_ENABLED;
+    process.env.MANUAL_PAYMENT_INTL_ENABLED = 'off';
+    expect(getManualPaymentConfig('USD')).toBeNull();
+    process.env.MANUAL_PAYMENT_INTL_ENABLED = 'TRUE';
+    expect(getManualPaymentConfig('USD')).not.toBeNull();
+  });
+});
+
+describe('mismatch extra flags', () => {
+  it('flags JazzCash on a USD order whatever the checkout country', () => {
+    const result = checkManualPaymentMismatch({
+      order: {
+        currency: 'USD',
+        amount_pkr: null,
+        amount_usd_cents: 499,
+        checkout_country: 'PK',
+      },
+      submission: {
+        payment_method: 'jazzcash',
+        stated_amount_pkr: null,
+        stated_amount_usd_cents: 499,
+      },
+    });
+    expect(result.mismatch).toBe(true);
+    expect(result.reasons.join(' ')).toMatch(/USD order.*JazzCash/);
+  });
+
+  it('flags a PKR order with unknown checkout country and missing amount', () => {
+    const result = checkManualPaymentMismatch({
+      order: {
+        currency: 'PKR',
+        amount_pkr: 800,
+        amount_usd_cents: null,
+        checkout_country: null,
+      },
+      submission: {
+        payment_method: 'jazzcash',
+        stated_amount_pkr: null,
+        stated_amount_usd_cents: null,
+      },
+    });
+    expect(result.mismatch).toBe(true);
+    expect(result.reasons.join(' ')).toMatch(/country is unknown/);
+    expect(result.reasons.join(' ')).toMatch(/did not enter a PKR amount/);
+  });
+});
+
+describe('manual approval hardening', () => {
+  const pendingProof = {
+    id: 'sub-1',
+    order_id: ORDER_ID,
+    status: 'pending_review',
+    payment_method: 'bank_transfer' as const,
+    reference: 'SWIFTREF99',
+    stated_amount_pkr: null,
+    stated_amount_usd_cents: 499,
+  };
+
+  it('flags a duplicate manual payment when the order was paid by card', async () => {
+    const { client, store } = fakeSupabase({
+      orders: [
+        orderRow({
+          status: 'paid',
+          checkout_country: 'GB',
+          polar_order_id: 'polar_1',
+        }),
+      ],
+      ebooks: [ebookRow()],
+      manual_payment_submissions: [{ ...pendingProof }],
+    });
+
+    const result = await approveManualPayment(client, {
+      submissionId: 'sub-1',
+      orderId: ORDER_ID,
+      adminUserId: 'admin-1',
+    });
+
+    expect(result.status).toBe('ok');
+    if (result.status === 'ok') {
+      expect(result.duplicateRefundNeeded).toBe(true);
+      expect(result.mismatchReasons).toEqual([]);
+    }
+    expect(store.orders[0].refund_pending).toBe(true);
+    expect(store.orders[0].refund_pending_amount_usd_cents).toBe(499);
+    expect(
+      (store.admin_audit_logs ?? []).map((row) => row.action),
+    ).toContain('manual_duplicate_refund_needed');
+    expect(store.manual_payment_submissions[0].status).toBe('approved');
+  });
+
+  it('rejects a submission that does not belong to the given order', async () => {
+    const { client } = fakeSupabase({
+      orders: [orderRow({ checkout_country: 'GB' })],
+      ebooks: [ebookRow()],
+      manual_payment_submissions: [{ ...pendingProof }],
+    });
+
+    const result = await approveManualPayment(client, {
+      submissionId: 'sub-1',
+      orderId: '99999999-9999-4999-8999-999999999999',
+      adminUserId: 'admin-1',
+    });
+    expect(result.status).toBe('not-found');
+  });
+
+  it('does not re-drive an approved proof when the order is no longer paid', async () => {
+    const { client } = fakeSupabase({
+      orders: [orderRow({ status: 'refunded', checkout_country: 'GB' })],
+      ebooks: [ebookRow()],
+      manual_payment_submissions: [
+        { ...pendingProof, status: 'approved' },
+      ],
+    });
+
+    const result = await approveManualPayment(client, {
+      submissionId: 'sub-1',
+      adminUserId: 'admin-1',
+    });
+    expect(result.status).toBe('order-not-payable');
   });
 });

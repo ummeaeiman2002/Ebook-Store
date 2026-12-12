@@ -20,6 +20,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { isCardPaymentsEnabled } from "@/backend/config/env";
 
 const highlights = [
   {
@@ -89,8 +90,11 @@ export default function StoreHomePage() {
                 Urdu novels, now as ebooks.
               </h1>
               <p className="max-w-xl text-pretty text-base text-muted-foreground sm:text-lg">
-                Buy Huma Qureshi&apos;s complete Urdu novels as ebooks. Pay
-                securely by card or JazzCash and receive your own personalized
+                Buy Huma Qureshi&apos;s complete Urdu novels as ebooks. Pay{" "}
+                {isCardPaymentsEnabled()
+                  ? "securely by card or JazzCash"
+                  : "by JazzCash, Easypaisa, or bank transfer"}{" "}
+                and receive your own personalized
                 PDF, watermarked with your mobile number and email, right
                 after payment is
                 confirmed.

@@ -27,6 +27,7 @@ import {
 } from '@/features/ebooks/price';
 import { resolveBundlePrice } from '@/features/bundles/price';
 import { getPublishedBundleById } from '@/backend/bundles/queries';
+import { isCardPaymentsEnabled } from '@/backend/config/env';
 import { resolveStoreCurrency } from '@/backend/currency/resolver';
 import { buildLocalPriceDisplay } from '@/backend/currency/display';
 
@@ -169,9 +170,11 @@ export default async function BundleCheckoutPage({
               ))}
             </ul>
             <p className="text-xs text-muted-foreground">
-              {price.currency === 'USD'
+              {price.currency === 'USD' && isCardPaymentsEnabled()
                 ? 'After creating your order, you will pay securely by card. Your personalized downloads unlock as soon as the payment is confirmed (pre-order ebooks on their release dates).'
-                : 'After creating your order, you will get bank transfer / JazzCash / Easypaisa instructions. Send the payment from your app, upload the screenshot, and the store owner will verify it before your downloads unlock.'}
+                : price.currency === 'USD'
+                  ? 'After creating your order, you will get bank transfer instructions. Send the USD amount by bank transfer, upload the screenshot, and the store owner will verify it before your downloads unlock (pre-order ebooks on their release dates).'
+                  : 'After creating your order, you will get bank transfer / JazzCash / Easypaisa instructions. Send the payment from your app, upload the screenshot, and the store owner will verify it before your downloads unlock.'}
             </p>
             <SecurePaymentNote currency={price.currency} />
           </CardContent>

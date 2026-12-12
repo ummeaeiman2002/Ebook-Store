@@ -57,6 +57,7 @@ export async function approveManualPaymentAction(
 
   const result = await approveManualPayment(supabase, {
     submissionId: parsed.data.submissionId,
+    orderId: parsed.data.orderId,
     adminUserId: auth.user.id,
     confirmMismatch: formData.get('confirmMismatch') === 'yes',
   });
@@ -126,12 +127,26 @@ export async function approveManualPaymentAction(
       metadata: {
         submission_id: result.submissionId,
         payment_method: result.paymentMethod,
+        mismatch_reasons: result.mismatchReasons,
+        confirm_mismatch: result.confirmMismatch,
+        duplicate_refund_needed: result.duplicateRefundNeeded,
       },
     });
     auditOk = audit.ok;
   }
 
   revalidateOrder(result.orderId);
+
+  if (result.duplicateRefundNeeded) {
+    return {
+      status: 'success',
+      message:
+        'This order was already paid by another route, so this manual payment is a duplicate. A refund-pending note with the amount has been added: please return this money to the buyer, then mark it returned on the order page.' +
+        (auditOk
+          ? ''
+          : ' The audit record could not be written; please note this manually.'),
+    };
+  }
 
   return {
     status: 'success',
@@ -172,6 +187,7 @@ export async function rejectManualPaymentAction(
 
   const result = await rejectManualPayment(supabase, {
     submissionId: parsed.data.submissionId,
+    orderId: parsed.data.orderId,
     adminUserId: auth.user.id,
     reason: parsed.data.reason,
   });
@@ -226,6 +242,8 @@ export async function rejectManualPaymentAction(
       metadata: {
         submission_id: result.submissionId,
         payment_method: result.paymentMethod,
+        mismatch_reasons: result.mismatchReasons,
+        confirm_mismatch: result.confirmMismatch,
       },
     });
     auditOk = audit.ok;

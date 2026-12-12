@@ -112,7 +112,10 @@ export type PolarConfig = {
  * "true", even when Polar keys are configured. While off, buyers only
  * see manual payment (JazzCash/Easypaisa in Pakistan, bank remittance
  * abroad) and no new card checkout can be created. The Polar webhook
- * still processes events for safety. Flip to "true" after Polar
+ * still processes refund events, but a card payment that settles
+ * while the switch is off does not mark the order paid: it is queued
+ * as refund-needed for the owner to refund in Polar. Flip to "true"
+ * after Polar
  * review approval to turn card payments on; no code change needed.
  */
 export function isCardPaymentsEnabled(): boolean {
@@ -154,12 +157,27 @@ function optionalEnv(value: string | undefined): string | null {
 }
 
 /**
+ * Strict manual-payment switch parsing, fail-closed: unset/empty
+ * keeps the route enabled when accounts are configured (the launch
+ * default), exactly "true" enables, and every other value disables
+ * ("false", "0", "no", "off", or a typo). A mis-typed switch must
+ * never leave a payment route open the owner meant to close.
+ */
+export function manualPaymentSwitchEnabled(
+  value: string | undefined,
+): boolean {
+  const normalized = optionalEnv(value)?.toLowerCase() ?? null;
+
+  return normalized === null || normalized === 'true';
+}
+
+/**
  * Pakistan (PKR) manual payment instructions shown to buyers. Configure at
  * least one account to enable manual checkout. Only an admin can confirm the
  * payment, so these values are never treated as proof of payment.
  */
 function getLocalManualPaymentConfig(): ManualPaymentConfig | null {
-  if (optionalEnv(process.env.MANUAL_PAYMENT_ENABLED)?.toLowerCase() === 'false') {
+  if (!manualPaymentSwitchEnabled(process.env.MANUAL_PAYMENT_ENABLED)) {
     return null;
   }
 
@@ -250,8 +268,7 @@ function getLocalManualPaymentConfig(): ManualPaymentConfig | null {
  */
 function getInternationalManualPaymentConfig(): ManualPaymentConfig | null {
   if (
-    optionalEnv(process.env.MANUAL_PAYMENT_INTL_ENABLED)?.toLowerCase() ===
-    'false'
+    !manualPaymentSwitchEnabled(process.env.MANUAL_PAYMENT_INTL_ENABLED)
   ) {
     return null;
   }

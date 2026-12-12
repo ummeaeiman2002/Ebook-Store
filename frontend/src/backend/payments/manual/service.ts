@@ -4,7 +4,10 @@ import { createHash } from 'crypto';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { getManualPaymentConfig } from '@/backend/config/env';
+import {
+  getManualPaymentConfig,
+  isCardPaymentsEnabled,
+} from '@/backend/config/env';
 import { canUseManualPayments } from '@/backend/currency/resolver';
 import { logError } from '@/backend/lib/logger';
 import { isPendingOrderExpired } from '@/backend/orders/expiry';
@@ -22,6 +25,7 @@ export type SubmitManualPaymentResult =
   | { status: 'invalid-method' }
   | { status: 'not-configured' }
   | { status: 'geo-restricted' }
+  | { status: 'card-route' }
   | { status: 'screenshot-required' }
   | { status: 'amount-required' }
   | { status: 'expired' }
@@ -120,20 +124,25 @@ export async function submitManualPayment(
   // Owner rules: PKR pricing and the JazzCash/Easypaisa route are
   // Pakistan-only; a known non-PK visitor can never submit a PKR
   // manual proof. USD orders use the international bank-remittance
-  // manual route (manual-only launch, 2026-12-12); the order currency
-  // is the gate there, so a buyer who checked out in USD can always
-  // submit their remittance proof.
+  // manual route only while card payments are off (manual-only
+  // launch, 2026-12-12): once the card switch is on, USD orders pay
+  // by card and the manual USD route closes server-side too, not
+  // just in the UI.
   const isUsdOrder = typedOrder.currency === 'USD';
+
+  if (isUsdOrder && isCardPaymentsEnabled()) {
+    return { status: 'card-route' };
+  }
 
   if (!isUsdOrder && !canUseManualPayments(input.country ?? null)) {
     return { status: 'geo-restricted' };
   }
 
-  if (
-    isUsdOrder
-      ? !input.statedAmountUsdCents
-      : !input.statedAmountPkr
-  ) {
+  // At least one stated amount is required. Both amounts are stored
+  // exactly as entered (see the insert below): a buyer who sent PKR
+  // for a USD order is recorded as such so the admin fraud check can
+  // flag it, instead of the cross-currency amount being dropped.
+  if (!input.statedAmountPkr && !input.statedAmountUsdCents) {
     return { status: 'amount-required' };
   }
 
@@ -153,8 +162,12 @@ export async function submitManualPayment(
 
   // Deduplication: one real payment must not back many orders. The same
   // transaction reference or the same screenshot bytes may not appear on
-  // another live (pending or approved) proof. Database unique indexes
-  // (migration 0012) back this check against races.
+  // a proof for a DIFFERENT order, including a rejected proof (a
+  // rejected payment must not be recycled onto a fresh order).
+  // Resubmitting on the SAME order after a rejection (for example a
+  // clearer screenshot of the same payment) stays allowed. Database
+  // unique indexes (migrations 0012/0026) back the live-proof part
+  // of this check against races.
   const normalizedReference = normalizePaymentReference(input.reference);
   const screenshotSha256 = createHash('sha256')
     .update(input.screenshot.bytes)
@@ -166,13 +179,13 @@ export async function submitManualPayment(
     supabase
       .from('manual_payment_submissions')
       .select('id,order_id')
-      .in('status', ['pending_review', 'approved'])
+      .in('status', ['pending_review', 'approved', 'rejected'])
       .eq('reference', normalizedReference)
       .limit(5),
     supabase
       .from('manual_payment_submissions')
       .select('id,order_id')
-      .in('status', ['pending_review', 'approved'])
+      .in('status', ['pending_review', 'approved', 'rejected'])
       .eq('screenshot_sha256', screenshotSha256)
       .limit(5),
   ]);
@@ -210,16 +223,31 @@ export async function submitManualPayment(
     return { status: 'error' };
   }
 
+  // Re-check the order is still payable right before inserting, so
+  // a proof cannot land as pending_review on an order that was
+  // cancelled or paid while the screenshot was uploading.
+  const { data: freshOrder, error: freshError } = await supabase
+    .from('orders')
+    .select('status')
+    .eq('id', typedOrder.id)
+    .maybeSingle();
+
+  if (freshError || !freshOrder || freshOrder.status !== 'pending_payment') {
+    await supabase.storage.from(PAYMENT_PROOF_BUCKET).remove([screenshotPath]);
+    return freshError ? { status: 'error' } : { status: 'not-payable' };
+  }
+
   const { data: submission, error } = await supabase
     .from('manual_payment_submissions')
     .insert({
       order_id: typedOrder.id,
       payment_method: input.paymentMethod,
       reference: normalizedReference,
-      stated_amount_pkr: isUsdOrder ? null : input.statedAmountPkr,
-      stated_amount_usd_cents: isUsdOrder
-        ? input.statedAmountUsdCents
-        : null,
+      // Both stated amounts exactly as entered, never nulled by
+      // order currency: the mismatch check needs the cross-currency
+      // amount to flag a wrong-currency payment.
+      stated_amount_pkr: input.statedAmountPkr ?? null,
+      stated_amount_usd_cents: input.statedAmountUsdCents ?? null,
       note: input.note ?? null,
       screenshot_path: screenshotPath,
       screenshot_sha256: screenshotSha256,

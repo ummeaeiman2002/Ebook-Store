@@ -243,6 +243,11 @@ describe('manual payment submission (M3, M8, M10)', () => {
 
   it('normalizes references and validates the stated amount', () => {
     expect(normalizePaymentReference(' ab-12 cd ')).toBe('AB12CD');
+    // Only [A-Z0-9] survives, and purely numeric references lose
+    // leading zeros, so reformatting cannot evade dedupe.
+    expect(normalizePaymentReference('ab/12.cd_e')).toBe('AB12CDE');
+    expect(normalizePaymentReference('0012 3456')).toBe('123456');
+    expect(normalizePaymentReference('000')).toBe('0');
     const parsed = submitManualPaymentSchema.safeParse({
       orderNumber: 'ES-0123456789ABCDEF',
       buyerEmail: 'aisha@example.com',
@@ -269,7 +274,7 @@ describe('manual payment submission (M3, M8, M10)', () => {
 describe('manual payment approval (M3, M10)', () => {
   function tables(orderOverrides: Row = {}, ebookOverrides: Row = {}) {
     return {
-      orders: [orderRow(orderOverrides)],
+      orders: [orderRow({ checkout_country: 'PK', ...orderOverrides })],
       ebooks: [ebookRow(ebookOverrides)],
       manual_payment_submissions: [
         {
@@ -278,6 +283,8 @@ describe('manual payment approval (M3, M10)', () => {
           status: 'pending_review',
           payment_method: 'jazzcash',
           reference: '1234567890',
+          stated_amount_pkr: 1500,
+          stated_amount_usd_cents: null,
         },
       ],
     };

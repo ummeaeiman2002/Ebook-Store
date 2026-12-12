@@ -160,6 +160,23 @@ describe('resolveStoreCurrencyFrom', () => {
     });
   });
 
+  it('production: PKR cookie honoured only with confirmed PK geo', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+
+    expect(resolveStoreCurrencyFrom('PKR', null)).toEqual({
+      currency: 'USD',
+      country: null,
+      source: 'default',
+    });
+    expect(resolveStoreCurrencyFrom('PKR', 'PK')).toEqual({
+      currency: 'PKR',
+      country: 'PK',
+      source: 'cookie',
+    });
+    expect(resolveStoreCurrencyFrom('USD', null).currency).toBe('USD');
+    vi.unstubAllEnvs();
+  });
+
   it('uses the documented cookie name', () => {
     expect(CURRENCY_COOKIE).toBe('store_currency');
   });

@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { isCardPaymentsEnabled } from "@/backend/config/env";
+
 export const metadata: Metadata = {
   title: "Terms of Service",
   description:
     "Terms for buying and downloading ebooks from Huma Qureshi Ebooks.",
 };
 
-const sections = [
+function buildSections(cardEnabled: boolean) {
+  return [
   {
     title: "About this store",
     body: [
@@ -25,19 +28,34 @@ const sections = [
   {
     title: "Prices, currency, and discount codes",
     body: [
-      "Prices are checked on the server when your order is created. Buyers in Pakistan see PKR prices. Buyers outside Pakistan see USD prices and pay by card.",
+      cardEnabled
+        ? "Prices are checked on the server when your order is created. Buyers in Pakistan see PKR prices. Buyers outside Pakistan see USD prices and pay by card."
+        : "Prices are checked on the server when your order is created. Buyers in Pakistan see PKR prices. Buyers outside Pakistan see USD prices and pay by international bank transfer.",
       "Discount codes, where offered, apply at checkout under the conditions shown with the code, such as an expiry date or a limited number of uses. A code cannot be added after payment.",
       "Pre-order prices apply only until the release date. After release, the regular price applies to new orders.",
     ],
   },
-  {
-    title: "Card payments through Polar",
-    body: [
-      "Card payments are processed by Polar, which acts as the Merchant of Record for those sales. Polar handles the payment, applicable taxes, and card refunds.",
-      "Your card details are entered on Polar's secure checkout. They never touch our store, and we never see or store your full card number.",
-      "Your ebook unlocks after Polar confirms the payment to our store.",
-    ],
-  },
+  ...(cardEnabled
+    ? [
+        {
+          title: "Card payments through Polar",
+          body: [
+            "Card payments are processed by Polar, which acts as the Merchant of Record for those sales. Polar handles the payment, applicable taxes, and card refunds.",
+            "Your card details are entered on Polar's secure checkout. They never touch our store, and we never see or store your full card number.",
+            "Your ebook unlocks after Polar confirms the payment to our store.",
+          ],
+        },
+      ]
+    : [
+        {
+          title: "International bank transfer (USD)",
+          body: [
+            "Buyers outside Pakistan pay the USD price by bank transfer to the account shown on the order page, then upload a payment screenshot with the transaction number. Bank fees are paid by the sender, so please send the full amount.",
+            "These payments are verified manually by the store owner. Your ebook unlocks only after approval. Submitting a screenshot does not by itself confirm payment.",
+            "Each order must be paid in its own currency. A payment sent in a different currency, or through someone else in another country, cannot be accepted for that order.",
+          ],
+        },
+      ]),
   {
     title: "JazzCash, Easypaisa, and bank transfer",
     body: [
@@ -107,8 +125,10 @@ const sections = [
     ],
   },
 ];
+}
 
 export default function TermsPage() {
+  const sections = buildSections(isCardPaymentsEnabled());
   return (
     <main
       id="main-content"

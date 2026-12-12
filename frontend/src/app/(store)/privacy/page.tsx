@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { isCardPaymentsEnabled } from "@/backend/config/env";
+
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description:
     "How Huma Qureshi Ebooks collects, uses, and protects buyer information.",
 };
 
-const sections = [
+function buildSections(cardEnabled: boolean) {
+  return [
   {
     title: "What we collect",
     body: [
@@ -17,10 +20,18 @@ const sections = [
     ],
   },
   {
-    title: "Payments and card details",
+    title: cardEnabled
+      ? "Payments and card details"
+      : "Payments",
     body: [
-      "Card payments are processed by Polar, our Merchant of Record. Your card details are entered on Polar's secure checkout and never touch our store. We do not receive or store your full card number.",
-      "Polar shares with us the payment confirmation we need to unlock your order, such as the payment status and amount. Polar handles applicable taxes for card sales.",
+      ...(cardEnabled
+        ? [
+            "Card payments are processed by Polar, our Merchant of Record. Your card details are entered on Polar's secure checkout and never touch our store. We do not receive or store your full card number.",
+            "Polar shares with us the payment confirmation we need to unlock your order, such as the payment status and amount. Polar handles applicable taxes for card sales.",
+          ]
+        : [
+            "Card payments are not currently offered. Buyers in Pakistan pay by JazzCash, Easypaisa, or bank transfer in PKR, and buyers outside Pakistan pay by international bank transfer in USD.",
+          ]),
       "For JazzCash, Easypaisa, or bank transfer, you pay from your own app. We only see the screenshot and transaction number you submit for verification.",
     ],
   },
@@ -49,7 +60,9 @@ const sections = [
   {
     title: "Sharing",
     body: [
-      "Information is shared only with the service providers needed to run the store, such as hosting, database and storage, email delivery, and Polar for card payments, or where required by law.",
+      cardEnabled
+        ? "Information is shared only with the service providers needed to run the store, such as hosting, database and storage, email delivery, and Polar for card payments, or where required by law."
+        : "Information is shared only with the service providers needed to run the store, such as hosting, database and storage, and email delivery, or where required by law.",
     ],
   },
   {
@@ -72,8 +85,10 @@ const sections = [
     ],
   },
 ];
+}
 
 export default function PrivacyPage() {
+  const sections = buildSections(isCardPaymentsEnabled());
   return (
     <main
       id="main-content"

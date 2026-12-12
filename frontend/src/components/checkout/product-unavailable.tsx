@@ -40,7 +40,7 @@ export function ProductUnavailable({
 export const PKR_ONLY_UNAVAILABLE = {
   title: "Not available in your country yet",
   description:
-    "This title is currently sold in Pakistan (PKR) only, so card checkout is not available for it. Please check back later, or contact support if you need help.",
+    "This title is currently sold in Pakistan (PKR) only, so it cannot be bought from your country yet. Please check back later, or contact support if you need help.",
 } as const;
 
 export const BUNDLE_UNAVAILABLE = {

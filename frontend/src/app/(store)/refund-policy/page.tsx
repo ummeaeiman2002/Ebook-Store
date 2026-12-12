@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { isCardPaymentsEnabled } from "@/backend/config/env";
+
 export const metadata: Metadata = {
   title: "Refund Policy",
   description:
     "Refund rules for digital ebooks bought from Huma Qureshi Ebooks.",
 };
 
-const sections = [
+function buildSections(cardEnabled: boolean) {
+  return [
   {
     title: "Digital products",
     body: [
@@ -50,8 +53,12 @@ const sections = [
   {
     title: "How refunds are paid",
     body: [
-      "Card payments are processed by Polar, our Merchant of Record. Approved card refunds are returned by Polar to the original payment method. Taxes collected by Polar are handled by Polar as part of the refund.",
-      "JazzCash, Easypaisa, and bank transfer payments are verified manually by the store owner. Approved refunds for these payments are sent back to the same account or wallet number you paid from.",
+      ...(cardEnabled
+        ? [
+            "Card payments are processed by Polar, our Merchant of Record. Approved card refunds are returned by Polar to the original payment method. Taxes collected by Polar are handled by Polar as part of the refund.",
+          ]
+        : []),
+      "JazzCash, Easypaisa, and bank transfer payments are verified manually by the store owner. Approved refunds for these payments are sent back to the same account or wallet number you paid from, minus any bank fees.",
       "When a refund is completed, access to the ebook is revoked and downloads stop working.",
     ],
   },
@@ -63,8 +70,10 @@ const sections = [
     ],
   },
 ];
+}
 
 export default function RefundPolicyPage() {
+  const sections = buildSections(isCardPaymentsEnabled());
   return (
     <main
       id="main-content"

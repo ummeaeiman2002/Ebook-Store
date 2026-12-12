@@ -452,11 +452,18 @@ export default async function AdminOrderDetailPage({
                             : 'font-semibold'
                         }
                       >
-                        {payment.stated_amount_usd_cents !== null
-                          ? formatUsdCents(payment.stated_amount_usd_cents)
-                          : payment.stated_amount_pkr !== null
+                        {[
+                          payment.stated_amount_pkr !== null
                             ? formatPkr(payment.stated_amount_pkr)
-                            : 'Not provided'}
+                            : null,
+                          payment.stated_amount_usd_cents !== null
+                            ? formatUsdCents(
+                                payment.stated_amount_usd_cents,
+                              )
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' + ') || 'Not provided'}
                       </dd>
                     </div>
                     {(payment.stated_amount_pkr !== null &&
