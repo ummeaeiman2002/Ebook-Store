@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { isCardPaymentsEnabled } from '@/backend/config/env';
 import { formatDate, formatStorePrice } from '@/features/ebooks/format';
 import type { StoreCurrency } from '@/types/domain';
 
@@ -83,7 +84,7 @@ export function buildReceiptEmail(data: ReceiptData): ReceiptEmail {
     data.currency === 'USD'
       ? `Ebook price: ${amountText}`
       : `Amount paid: ${amountText}`,
-    ...(data.currency === 'USD'
+    ...(data.currency === 'USD' && isCardPaymentsEnabled()
       ? [
           'Tax, if applicable, is calculated and handled by Polar (our payment provider) at checkout; the amount above is the ebook price.',
         ]
@@ -146,7 +147,7 @@ export function buildReceiptEmail(data: ReceiptData): ReceiptEmail {
                   <td style="padding:6px 0;text-align:right;font-weight:bold;">${escapeHtml(amountText)}</td>
                 </tr>
                 ${
-                  data.currency === 'USD'
+                  data.currency === 'USD' && isCardPaymentsEnabled()
                     ? `<tr><td colspan="2" style="padding:6px 0;font-size:13px;color:${MUTED};">Tax, if applicable, is calculated and handled by Polar (our payment provider) at checkout; the amount above is the ebook price.</td></tr>`
                     : ''
                 }

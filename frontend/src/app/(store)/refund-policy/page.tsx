@@ -21,9 +21,9 @@ function buildSections(cardEnabled: boolean) {
   {
     title: "When a refund is given",
     body: [
-      "You may request a refund if the file you received is defective or unreadable and we cannot provide a working copy.",
-      "You may request a refund if you received the wrong ebook and we cannot deliver the correct one.",
-      "You may request a refund if your paid order was never delivered and we cannot fix the delivery.",
+      "A refund is given only if the file you received is defective or unreadable and we cannot provide a working copy.",
+      "A refund is given only if you received the wrong ebook and we cannot deliver the correct one.",
+      "A refund is given only if your paid order was never delivered and we cannot fix the delivery.",
       "Pre-orders can be refunded any time before the release date shown on the ebook page. After release, the normal digital product rules apply.",
     ],
   },
@@ -44,9 +44,9 @@ function buildSections(cardEnabled: boolean) {
     ],
   },
   {
-    title: "How to request a refund",
+    title: "Problems with your ebook",
     body: [
-      "Email humaqureshinovels@gmail.com with your order number and a short description of the problem. Your order number is in your email receipt and on your order page.",
+      "If your ebook file is defective, the wrong ebook was delivered, or your paid order was never delivered, email humaqureshinovels@gmail.com with your order number and a short description of the problem. Your order number is in your email receipt and on your order page. Completed purchases cannot be cancelled by the buyer.",
       "We reply as soon as we can and may first try to fix the problem, for example by issuing a fresh download from your library.",
     ],
   },

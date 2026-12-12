@@ -139,8 +139,29 @@ describe('buildReceiptEmail', () => {
     expect(email.html).not.toContain('<b>One</b>');
     expect(email.text).toContain('pre-order, unlocks on');
     expect(email.text).toContain('Ebook price: $5.99');
-    expect(email.text).toContain('handled by Polar');
-    expect(email.html).toContain('handled by Polar');
+    // Card switch off (default): Polar must appear nowhere.
+    expect(email.text).not.toContain('Polar');
+    expect(email.html).not.toContain('Polar');
+  });
+
+  it('shows the Polar tax note only when the card switch is on', () => {
+    process.env.CARD_PAYMENTS_ENABLED = 'true';
+    try {
+      const email = buildReceiptEmail({
+        orderNumber: 'ES-2',
+        buyerName: 'Buyer',
+        bundleName: null,
+        items: [{ title: 'Book A', releaseAt: null }],
+        currency: 'USD',
+        amount: 499,
+        paidAt: '2026-12-12T06:00:00.000Z',
+        appUrl: 'https://store.example.com',
+      });
+      expect(email.text).toContain('handled by Polar');
+      expect(email.html).toContain('handled by Polar');
+    } finally {
+      delete process.env.CARD_PAYMENTS_ENABLED;
+    }
   });
 });
 

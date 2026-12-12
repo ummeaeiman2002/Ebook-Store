@@ -30,7 +30,7 @@ function buildSections(cardEnabled: boolean) {
             "Polar shares with us the payment confirmation we need to unlock your order, such as the payment status and amount. Polar handles applicable taxes for card sales.",
           ]
         : [
-            "Card payments are not currently offered. Buyers in Pakistan pay by JazzCash, Easypaisa, or bank transfer in PKR, and buyers outside Pakistan pay by international bank transfer in USD.",
+            "Buyers in Pakistan pay by JazzCash, Easypaisa, or bank transfer in PKR, and buyers outside Pakistan pay by international bank transfer in USD.",
           ]),
       "For JazzCash, Easypaisa, or bank transfer, you pay from your own app. We only see the screenshot and transaction number you submit for verification.",
     ],

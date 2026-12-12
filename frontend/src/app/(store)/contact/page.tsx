@@ -15,7 +15,7 @@ import {
 export const metadata: Metadata = {
   title: "Contact",
   description:
-    "Contact Huma Qureshi Ebooks for order help, payment questions, and refunds.",
+    "Contact Huma Qureshi Ebooks for order help and payment questions.",
 };
 
 export default function ContactPage() {
@@ -30,7 +30,7 @@ export default function ContactPage() {
         <h1 className="text-3xl font-semibold tracking-tight">Contact us</h1>
         <p className="text-sm leading-6 text-muted-foreground">
           Huma Qureshi Ebooks is run directly by the author. For order help,
-          payment questions, download problems, or refund requests, contact
+          payment questions, or download problems, contact
           us with your order number and we will help you.
         </p>
       </div>
@@ -43,7 +43,7 @@ export default function ContactPage() {
               Email support
             </CardTitle>
             <CardDescription>
-              Best for refund requests and anything that needs your order
+              Best for order problems and anything that needs your order
               number.
             </CardDescription>
           </CardHeader>
