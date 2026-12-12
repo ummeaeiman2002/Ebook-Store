@@ -41,6 +41,9 @@ function discountLookupClient(
         eq() {
           return builder;
         },
+        gt() {
+          return builder;
+        },
         async maybeSingle() {
           return { data: discount, error: null };
         },
@@ -172,9 +175,18 @@ function buildOrderFakeSupabase(discount: DiscountCode | null) {
   };
 
   const client = {
+    async rpc() {
+      return { data: true, error: null };
+    },
     from(table: string) {
       const builder = {
         select() {
+          return builder;
+        },
+        gt() {
+          return builder;
+        },
+        delete() {
           return builder;
         },
         insert(values?: Record<string, unknown>) {

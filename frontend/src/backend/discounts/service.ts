@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 
 import { logError } from '@/backend/lib/logger';
+import { PENDING_ORDER_TTL_MS } from '@/backend/orders/expiry';
 import type { DiscountCode } from '@/types/domain';
 
 export const discountCodeInputSchema = z.object({
@@ -34,24 +35,32 @@ export function normalizeDiscountCode(raw: string): string {
  * Applies a percent discount. PKR amounts are whole rupees and USD
  * amounts are cents; both round to the nearest unit so the buyer
  * never pays a fraction. A 100% result is impossible (percent is
- * capped at 90) but the total is still floored at 0 defensively.
+ * capped at 90) but the total is still floored defensively.
+ *
+ * The floor is the smallest chargeable total: 1 PKR for manual
+ * payments, 50 cents for USD card payments (Polar's minimum). The
+ * floor never raises a price: a legacy amount below the floor keeps
+ * its amount with no discount applied.
  */
 export function computeDiscountedAmount(
   amount: number,
   percentOff: number,
+  floor = 1,
 ): { discount: number; total: number } {
   const safeAmount = Math.max(0, Math.trunc(amount));
   const safePercent = Math.min(90, Math.max(0, Math.trunc(percentOff)));
+  const safeFloor = Math.max(1, Math.trunc(floor));
   const discount = Math.round((safeAmount * safePercent) / 100);
-  // A paid ebook must never total 0: rounding a tiny amount at 90% off
-  // could otherwise produce a zero-charge order that payment providers
-  // reject (and a JazzCash proof of 0 would be meaningless). Floor the
-  // total at 1 unit (1 PKR / 1 cent) for any non-zero price.
   const total =
     safeAmount > 0
-      ? Math.max(1, safeAmount - discount)
-      : Math.max(0, safeAmount - discount);
+      ? Math.max(Math.min(safeAmount, safeFloor), safeAmount - discount)
+      : 0;
   return { discount: safeAmount - total, total };
+}
+
+/** Smallest discounted total per currency (PKR rupees / USD cents). */
+export function discountFloorForCurrency(currency: 'PKR' | 'USD'): number {
+  return currency === 'USD' ? 50 : 1;
 }
 
 export type DiscountValidation =
@@ -126,7 +135,13 @@ export async function validateDiscountCode(
       .from('orders')
       .select('id', { count: 'exact', head: true })
       .eq('discount_code_id', discount.id)
-      .eq('status', 'pending_payment');
+      .eq('status', 'pending_payment')
+      // Only unexpired pending orders hold a use; stale holds from
+      // orders past the 7-day payment deadline free up.
+      .gt(
+        'created_at',
+        new Date(now.getTime() - PENDING_ORDER_TTL_MS).toISOString(),
+      );
 
     if (pendingError) {
       logError('Discount validate: pending count failed', {
@@ -178,13 +193,28 @@ export function discountErrorMessage(status: DiscountValidation['status']): stri
 /**
  * Records one paid use of the order's discount code. Called only
  * after an order transitions to paid, so unpaid checkouts never
- * consume uses. The database function is atomic and refuses to
- * count past max_uses.
+ * consume uses.
+ *
+ * Idempotent and safe to re-drive (duplicate webhook, double
+ * approval, retry after a crash between the paid flip and counting):
+ * the use is claimed by stamping discount_counted_at only while it
+ * is still null, and only the claimer increments. The increment RPC
+ * is atomic and refuses to count past max_uses; a refusal is logged
+ * and audit-recorded for the owner instead of silently dropped. A
+ * transient RPC error rolls the claim back so a later re-drive can
+ * still count the use.
  */
+export type RecordDiscountUseResult =
+  | 'counted'
+  | 'already-counted'
+  | 'no-code'
+  | 'refused'
+  | 'error';
+
 export async function recordDiscountUse(
   supabase: SupabaseClient,
   orderId: string,
-): Promise<void> {
+): Promise<RecordDiscountUseResult> {
   const { data: order, error } = await supabase
     .from('orders')
     .select('discount_code_id')
@@ -193,23 +223,103 @@ export async function recordDiscountUse(
 
   if (error) {
     logError('Discount use: order lookup failed', { code: error.code });
-    return;
+    return 'error';
   }
 
   const codeId = (order as { discount_code_id?: string | null } | null)
     ?.discount_code_id;
 
   if (!codeId) {
-    return;
+    return 'no-code';
   }
 
-  const { error: rpcError } = await supabase.rpc('increment_discount_use', {
-    p_code_id: codeId,
-  });
+  const claimedAt = new Date().toISOString();
+  const { data: claimed, error: claimError } = await supabase
+    .from('orders')
+    .update({ discount_counted_at: claimedAt })
+    .eq('id', orderId)
+    .is('discount_counted_at', null)
+    .select('id')
+    .maybeSingle();
+
+  if (claimError) {
+    logError('Discount use: claim failed', { code: claimError.code });
+    return 'error';
+  }
+
+  if (!claimed) {
+    return 'already-counted';
+  }
+
+  const { data: counted, error: rpcError } = await supabase.rpc(
+    'increment_discount_use',
+    { p_code_id: codeId },
+  );
 
   if (rpcError) {
     logError('Discount use: increment failed', { code: rpcError.code });
+    // Roll the claim back so a re-drive can retry the increment.
+    await supabase
+      .from('orders')
+      .update({ discount_counted_at: null })
+      .eq('id', orderId)
+      .eq('discount_counted_at', claimedAt);
+    return 'error';
   }
+
+  if (counted !== true) {
+    // The code hit max_uses before this paid order was counted (for
+    // example a hold that expired, then paid late). Keep the claim
+    // so re-drives do not spam, and leave an admin-visible record.
+    logError('Discount use: increment refused at max_uses', {
+      orderId,
+      codeId,
+    });
+    const { error: auditError } = await supabase
+      .from('admin_audit_logs')
+      .insert({
+        admin_user_id: null,
+        action: 'discount_use_not_counted',
+        entity_type: 'order',
+        entity_id: orderId,
+        metadata: { discount_code_id: codeId },
+      });
+
+    if (auditError) {
+      logError('Discount use: refusal audit failed', {
+        code: auditError.code,
+      });
+    }
+
+    return 'refused';
+  }
+
+  return 'counted';
+}
+
+/**
+ * Atomically reserves discount capacity for a just-created pending
+ * order (migration 0021): under an advisory lock, paid uses plus
+ * unexpired pending holds up to this order must fit max_uses. The
+ * caller deletes the order and reports the code exhausted when this
+ * returns 'refused'. 'error' means capacity could not be verified,
+ * so the discounted order must not stand either.
+ */
+export async function reserveDiscountUse(
+  supabase: SupabaseClient,
+  args: { codeId: string; orderId: string },
+): Promise<'reserved' | 'refused' | 'error'> {
+  const { data, error } = await supabase.rpc('reserve_discount_use', {
+    p_code_id: args.codeId,
+    p_order_id: args.orderId,
+  });
+
+  if (error) {
+    logError('Discount reserve: RPC failed', { code: error.code });
+    return 'error';
+  }
+
+  return data === true ? 'reserved' : 'refused';
 }
 
 export async function listDiscountCodes(

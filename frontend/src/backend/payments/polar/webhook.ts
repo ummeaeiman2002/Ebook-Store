@@ -9,6 +9,7 @@ import { recordDiscountUse } from '@/backend/discounts/service';
 import { sendOrderReceipt } from '@/backend/email/service';
 import { revokeOrderDownloadLinks } from '@/backend/downloads/service';
 import { logError, logWarn } from '@/backend/lib/logger';
+import { isPendingOrderExpired } from '@/backend/orders/expiry';
 import type { OrderStatus } from '@/types/domain';
 
 const envelopeSchema = z.object({
@@ -45,6 +46,8 @@ type OrderRow = {
   status: OrderStatus;
   amount_usd_cents: number | null;
   currency: string;
+  created_at: string;
+  refunded_usd_cents: number | null;
   polar_checkout_id: string | null;
   polar_order_id: string | null;
   ebook_id: string | null;
@@ -54,7 +57,13 @@ type OrderRow = {
 export type PolarWebhookResult =
   | {
       status: 'ok';
-      action: 'paid' | 'duplicate' | 'ignored' | 'refunded';
+      action:
+        | 'paid'
+        | 'duplicate'
+        | 'ignored'
+        | 'refunded'
+        | 'partial-refund'
+        | 'refund-needed';
     }
   | { status: 'invalid'; reason: string }
   | { status: 'error'; reason: string };
@@ -172,7 +181,7 @@ function metadataString(
 }
 
 const ORDER_FIELDS =
-  'id,order_number,status,amount_usd_cents,currency,polar_checkout_id,polar_order_id,ebook_id,bundle_id';
+  'id,order_number,status,amount_usd_cents,currency,created_at,refunded_usd_cents,polar_checkout_id,polar_order_id,ebook_id,bundle_id';
 
 async function findOrder(
   supabase: SupabaseClient,
@@ -241,10 +250,46 @@ async function recordWebhookEvent(
 }
 
 /**
+ * Inserts an audit/queue entry, ignoring the unique-index conflict
+ * that means this external payment event was already recorded
+ * (migration 0021). Returns false only on a real insert failure.
+ */
+async function insertAuditEntry(
+  supabase: SupabaseClient,
+  args: {
+    action: string;
+    orderId: string;
+    metadata: Record<string, unknown>;
+  },
+): Promise<boolean> {
+  const { error } = await supabase.from('admin_audit_logs').insert({
+    admin_user_id: null,
+    action: args.action,
+    entity_type: 'order',
+    entity_id: args.orderId,
+    metadata: args.metadata,
+  });
+
+  if (error && error.code !== '23505') {
+    logError('Polar webhook: audit insert failed', {
+      action: args.action,
+      code: error.code,
+    });
+    return false;
+  }
+
+  return true;
+}
+
+/**
  * Applies a confirmed full refund: the order flips to refunded, every
  * active download link is revoked, and the refund is audit-logged.
- * Partial refunds keep the order paid (the buyer retains the ebook) and
- * are only recorded as webhook events.
+ *
+ * If the revoke sweep fails this returns an error so Polar retries
+ * (HTTP 500); the retry lands in the already-refunded branch, which
+ * re-runs the sweep and writes the audit entry if the first attempt
+ * died before it. A refunded order must never keep live links just
+ * because one sweep failed.
  */
 async function applyFullRefund(
   supabase: SupabaseClient,
@@ -258,41 +303,37 @@ async function applyFullRefund(
   },
 ): Promise<PolarWebhookResult> {
   const { order } = args;
+  const wasAlreadyRefunded = order.status === 'refunded';
 
-  if (order.status === 'refunded') {
-    await recordWebhookEvent(supabase, {
-      webhookId: args.webhookId,
-      eventType: args.eventType,
-      polarOrderId: args.polarOrderId,
-      orderId: order.id,
-    });
-    return { status: 'ok', action: 'duplicate' };
-  }
-
-  if (order.status !== 'paid') {
+  if (order.status !== 'paid' && order.status !== 'refunded') {
     return { status: 'ok', action: 'ignored' };
   }
 
-  const { data: updated, error: updateError } = await supabase
-    .from('orders')
-    .update({
-      status: 'refunded',
-      refunded_at: new Date().toISOString(),
-    })
-    .eq('id', order.id)
-    .eq('status', 'paid')
-    .select('id')
-    .maybeSingle();
+  if (order.status === 'paid') {
+    const { data: updated, error: updateError } = await supabase
+      .from('orders')
+      .update({
+        status: 'refunded',
+        refunded_at: new Date().toISOString(),
+      })
+      .eq('id', order.id)
+      .eq('status', 'paid')
+      .select('id')
+      .maybeSingle();
 
-  if (updateError) {
-    logError('Polar webhook: refund update failed', {
-      code: updateError.code,
-    });
-    return { status: 'error', reason: 'refund update failed' };
-  }
+    if (updateError) {
+      logError('Polar webhook: refund update failed', {
+        code: updateError.code,
+      });
+      return { status: 'error', reason: 'refund update failed' };
+    }
 
-  if (!updated) {
-    return { status: 'ok', action: 'duplicate' };
+    if (!updated) {
+      // Lost a race with another delivery; it owns the sweep. This
+      // delivery still re-runs it below via the refunded path on
+      // retry, so report duplicate now.
+      return { status: 'ok', action: 'duplicate' };
+    }
   }
 
   // Revoke every still-active download link across all of this
@@ -301,27 +342,18 @@ async function applyFullRefund(
 
   if (!revoked.ok) {
     logError('Polar webhook: refund link revoke failed');
+    return { status: 'error', reason: 'refund link revoke failed' };
   }
 
-  const { error: auditError } = await supabase
-    .from('admin_audit_logs')
-    .insert({
-      admin_user_id: null,
-      action: 'polar_refund_confirmed',
-      entity_type: 'order',
-      entity_id: order.id,
-      metadata: {
-        polar_order_id: args.polarOrderId,
-        polar_refund_id: args.refundId,
-        refund_amount_usd_cents: args.refundAmountCents,
-      },
-    });
-
-  if (auditError) {
-    logError('Polar webhook: refund audit insert failed', {
-      code: auditError.code,
-    });
-  }
+  await insertAuditEntry(supabase, {
+    action: 'polar_refund_confirmed',
+    orderId: order.id,
+    metadata: {
+      polar_order_id: args.polarOrderId,
+      polar_refund_id: args.refundId,
+      refund_amount_usd_cents: args.refundAmountCents,
+    },
+  });
 
   await recordWebhookEvent(supabase, {
     webhookId: args.webhookId,
@@ -330,7 +362,10 @@ async function applyFullRefund(
     orderId: order.id,
   });
 
-  return { status: 'ok', action: 'refunded' };
+  return {
+    status: 'ok',
+    action: wasAlreadyRefunded ? 'duplicate' : 'refunded',
+  };
 }
 
 async function processRefundEvent(
@@ -364,16 +399,24 @@ async function processRefundEvent(
 
   const order = orderData as OrderRow;
 
-  // A refund counts as full when it covers the ebook subtotal (Polar
-  // refunds the tax portion on top of it). Partial refunds are recorded
-  // but keep the order paid.
-  const isFullRefund =
-    refund.amount === null ||
-    refund.amount === undefined ||
-    (order.amount_usd_cents !== null &&
-      refund.amount >= order.amount_usd_cents);
+  // Only a succeeded USD refund with a real amount moves money. A
+  // pending/failed refund, a missing status, another currency, or a
+  // null amount is recorded and acknowledged (200, so Polar stops
+  // retrying) with no state change.
+  const isActionable =
+    refund.status === 'succeeded' &&
+    refund.currency?.toLowerCase() === 'usd' &&
+    refund.amount !== null &&
+    refund.amount !== undefined &&
+    refund.amount > 0;
 
-  if (!isFullRefund) {
+  if (!isActionable) {
+    logWarn('Polar webhook: refund event not actionable', {
+      orderNumber: order.order_number,
+      refundStatus: refund.status ?? null,
+      refundCurrency: refund.currency ?? null,
+      hasAmount: refund.amount !== null && refund.amount !== undefined,
+    });
     await recordWebhookEvent(supabase, {
       webhookId: args.webhookId,
       eventType: args.eventType,
@@ -383,12 +426,59 @@ async function processRefundEvent(
     return { status: 'ok', action: 'ignored' };
   }
 
+  const amount = refund.amount as number;
+
+  // Cumulative tracking deduped by refund id (migration 0021 RPC):
+  // partial refunds add up across events, and refund.created +
+  // refund.updated for the same refund count once.
+  const { data: recorded, error: recordError } = await supabase.rpc(
+    'record_polar_refund',
+    {
+      p_order_id: order.id,
+      p_polar_order_id: refund.order_id,
+      p_polar_refund_id: refund.id,
+      p_amount_usd_cents: amount,
+    },
+  );
+
+  if (recordError) {
+    logError('Polar webhook: refund record failed', {
+      code: recordError.code,
+    });
+    return { status: 'error', reason: 'refund record failed' };
+  }
+
+  const recordedRows = recorded as
+    | { cumulative_usd_cents: number; duplicate: boolean }[]
+    | { cumulative_usd_cents: number; duplicate: boolean }
+    | null;
+  const row = Array.isArray(recordedRows)
+    ? recordedRows[0]
+    : recordedRows;
+  const cumulative = row?.cumulative_usd_cents ?? amount;
+
+  // A refund counts as full when the cumulative refunded total
+  // covers the ebook subtotal (Polar refunds the tax portion on top
+  // of it). Below that the buyer keeps the ebook.
+  const isFullRefund =
+    order.amount_usd_cents !== null && cumulative >= order.amount_usd_cents;
+
+  if (!isFullRefund) {
+    await recordWebhookEvent(supabase, {
+      webhookId: args.webhookId,
+      eventType: args.eventType,
+      polarOrderId: refund.order_id,
+      orderId: order.id,
+    });
+    return { status: 'ok', action: 'partial-refund' };
+  }
+
   return applyFullRefund(supabase, {
     webhookId: args.webhookId,
     eventType: args.eventType,
     polarOrderId: refund.order_id,
     refundId: refund.id,
-    refundAmountCents: refund.amount ?? null,
+    refundAmountCents: cumulative,
     order,
   });
 }
@@ -458,20 +548,6 @@ export async function processPolarWebhook(
 
   const order = found.order;
 
-  if (order.polar_order_id && order.polar_order_id !== polarOrder.id) {
-    return { status: 'invalid', reason: 'order already paid by another payment' };
-  }
-
-  // Cross-check: when both sides carry a checkout id they must agree, so
-  // a metadata hit can never bind the wrong checkout's payment.
-  if (
-    polarOrder.checkout_id &&
-    order.polar_checkout_id &&
-    polarOrder.checkout_id !== order.polar_checkout_id
-  ) {
-    return { status: 'invalid', reason: 'checkout mismatch' };
-  }
-
   // Cross-check the product identity in metadata when present: a
   // bundle checkout carries bundle_id, a single checkout ebook_id,
   // and either must match the order it claims to pay for.
@@ -487,6 +563,11 @@ export async function processPolarWebhook(
   }
 
   if (isRefundedOrderUpdate) {
+    // order.updated carries Polar's cumulative refunded_amount. It is
+    // used to confirm a FULL refund (and synced into the cumulative
+    // total), but partial amounts are not added here: the matching
+    // refund.created/updated event carries the same money, and
+    // counting both would double it.
     const refundedAmount = polarOrder.refunded_amount ?? null;
     const isFullRefund =
       polarOrder.status === 'refunded' ||
@@ -501,7 +582,24 @@ export async function processPolarWebhook(
         polarOrderId: polarOrder.id,
         orderId: order.id,
       });
-      return { status: 'ok', action: 'ignored' };
+      return { status: 'ok', action: 'partial-refund' };
+    }
+
+    const syncAmount =
+      refundedAmount ?? order.amount_usd_cents ?? 0;
+
+    if (syncAmount > 0) {
+      const { error: syncError } = await supabase.rpc(
+        'sync_polar_refunded_amount',
+        { p_order_id: order.id, p_refunded_usd_cents: syncAmount },
+      );
+
+      if (syncError) {
+        logError('Polar webhook: refunded amount sync failed', {
+          code: syncError.code,
+        });
+        return { status: 'error', reason: 'refund sync failed' };
+      }
     }
 
     return applyFullRefund(supabase, {
@@ -514,7 +612,45 @@ export async function processPolarWebhook(
     });
   }
 
+  // A second, different Polar payment for an order that is already
+  // paid (or refunded): the money was taken, so this must not bounce
+  // as a 400. Queue an admin-visible refund-needed entry (deduped by
+  // Polar order id) and acknowledge so Polar stops retrying.
+  if (
+    (order.status === 'paid' || order.status === 'refunded') &&
+    order.polar_order_id !== polarOrder.id
+  ) {
+    logWarn('Polar webhook: duplicate payment needs refund', {
+      orderNumber: order.order_number,
+      polarOrderId: polarOrder.id,
+    });
+    await insertAuditEntry(supabase, {
+      action: 'duplicate_payment_refund_needed',
+      orderId: order.id,
+      metadata: {
+        polar_order_id: polarOrder.id,
+        original_polar_order_id: order.polar_order_id,
+        order_status: order.status,
+        amount_usd_cents: order.amount_usd_cents,
+        polar_subtotal_amount: polarOrder.subtotal_amount ?? null,
+        polar_total_amount: polarOrder.total_amount ?? null,
+      },
+    });
+    await recordWebhookEvent(supabase, {
+      webhookId: args.webhookId,
+      eventType: type,
+      polarOrderId: polarOrder.id,
+      orderId: order.id,
+    });
+    return { status: 'ok', action: 'refund-needed' };
+  }
+
   if (order.status === 'paid') {
+    // Same payment redelivered. Re-drive the idempotent side effects
+    // in case the first delivery died between the paid flip and
+    // counting/emailing; both are claim-guarded against doubles.
+    await recordDiscountUse(supabase, order.id);
+    await sendOrderReceipt(supabase, order.id);
     await recordWebhookEvent(supabase, {
       webhookId: args.webhookId,
       eventType: type,
@@ -528,7 +664,66 @@ export async function processPolarWebhook(
     return { status: 'invalid', reason: 'order is not payable' };
   }
 
+  if (order.polar_order_id && order.polar_order_id !== polarOrder.id) {
+    return { status: 'invalid', reason: 'order already paid by another payment' };
+  }
+
+  // Checkout-id mismatch: a buyer can end up paying through a second
+  // checkout session for the same order (for example a refreshed
+  // checkout page). When the signed metadata names this order and
+  // the amount reconciles below, the payment is real and must not
+  // strand as paid-but-unfulfilled; it is accepted with a warning.
+  // Without matching signed metadata the mismatch still rejects.
+  const metadataOrderId = metadataString(polarOrder.metadata, 'order_id');
+  const metadataOrderNumber = metadataString(
+    polarOrder.metadata,
+    'order_number',
+  );
+  const metadataMatchesOrder =
+    metadataOrderId === order.id ||
+    metadataOrderNumber?.toUpperCase() === order.order_number;
+  const checkoutMismatch = Boolean(
+    polarOrder.checkout_id &&
+      order.polar_checkout_id &&
+      polarOrder.checkout_id !== order.polar_checkout_id,
+  );
+
+  if (checkoutMismatch && !metadataMatchesOrder) {
+    return { status: 'invalid', reason: 'checkout mismatch' };
+  }
+
   const reconciled = reconcilePolarOrderAmount(order, polarOrder);
+
+  // Pending orders expire after 7 days. A payment that arrives after
+  // the deadline is real money taken for a stale order: do not mark
+  // it paid, queue it for an admin refund, and acknowledge (200) so
+  // Polar stops retrying.
+  if (isPendingOrderExpired(order.created_at)) {
+    logWarn('Polar webhook: payment for expired pending order', {
+      orderNumber: order.order_number,
+      polarOrderId: polarOrder.id,
+      reconciled: reconciled.ok,
+    });
+    await insertAuditEntry(supabase, {
+      action: 'expired_order_payment_refund_needed',
+      orderId: order.id,
+      metadata: {
+        polar_order_id: polarOrder.id,
+        order_created_at: order.created_at,
+        amount_usd_cents: order.amount_usd_cents,
+        polar_subtotal_amount: polarOrder.subtotal_amount ?? null,
+        polar_total_amount: polarOrder.total_amount ?? null,
+        reconciled: reconciled.ok,
+      },
+    });
+    await recordWebhookEvent(supabase, {
+      webhookId: args.webhookId,
+      eventType: type,
+      polarOrderId: polarOrder.id,
+      orderId: order.id,
+    });
+    return { status: 'ok', action: 'refund-needed' };
+  }
 
   if (!reconciled.ok) {
     logWarn('Polar webhook: amount reconciliation failed', {
@@ -538,12 +733,24 @@ export async function processPolarWebhook(
     return { status: 'invalid', reason: reconciled.reason };
   }
 
+  if (checkoutMismatch) {
+    logWarn('Polar webhook: accepting payment from a second checkout', {
+      orderNumber: order.order_number,
+      storedCheckoutId: order.polar_checkout_id,
+      paidCheckoutId: polarOrder.checkout_id,
+    });
+  }
+
   const { data: updated, error: updateError } = await supabase
     .from('orders')
     .update({
       status: 'paid',
       paid_at: new Date().toISOString(),
       polar_order_id: polarOrder.id,
+      // Record the checkout that actually took the payment.
+      ...(checkoutMismatch && polarOrder.checkout_id
+        ? { polar_checkout_id: polarOrder.checkout_id }
+        : {}),
     })
     .eq('id', order.id)
     .eq('status', 'pending_payment')
@@ -563,30 +770,23 @@ export async function processPolarWebhook(
     return { status: 'ok', action: 'duplicate' };
   }
 
-  // Count the discount use only on the paid transition (this branch
-  // runs once thanks to the conditional update above).
+  // Count the discount use on the paid transition (claim-guarded, so
+  // a duplicate delivery re-driving it cannot double-count).
   await recordDiscountUse(supabase, order.id);
 
   // Email the buyer their receipt (order number + store links, never
   // a download link). Idempotent and never blocks the payment flow.
   await sendOrderReceipt(supabase, order.id);
 
-  const { error: auditError } = await supabase
-    .from('admin_audit_logs')
-    .insert({
-      admin_user_id: null,
-      action: 'polar_payment_confirmed',
-      entity_type: 'order',
-      entity_id: order.id,
-      metadata: {
-        polar_order_id: polarOrder.id,
-        amount_usd_cents: order.amount_usd_cents,
-      },
-    });
-
-  if (auditError) {
-    logError('Polar webhook: audit insert failed', { code: auditError.code });
-  }
+  await insertAuditEntry(supabase, {
+    action: 'polar_payment_confirmed',
+    orderId: order.id,
+    metadata: {
+      polar_order_id: polarOrder.id,
+      amount_usd_cents: order.amount_usd_cents,
+      ...(checkoutMismatch ? { checkout_mismatch: true } : {}),
+    },
+  });
 
   await recordWebhookEvent(supabase, {
     webhookId: args.webhookId,

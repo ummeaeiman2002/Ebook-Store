@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { logError } from '@/backend/lib/logger';
+import { logError, logWarn } from '@/backend/lib/logger';
 import { createSupabaseServerClient } from '@/backend/supabase/server';
 
 export type SalesPeriod = {
@@ -18,6 +18,8 @@ export type SalesOrderRow = {
   currency: string;
   amount_pkr: number | null;
   amount_usd_cents: number | null;
+  /** Cumulative Polar refunds (USD cents); partial refunds stay paid. */
+  refunded_usd_cents?: number | null;
   paid_at: string | null;
   refunded_at: string | null;
   is_preorder: boolean;
@@ -102,7 +104,28 @@ function addToPeriod(period: SalesPeriod, row: SalesOrderRow): void {
   period.orders += 1;
 
   if (row.currency === 'USD') {
-    period.usdCents += row.amount_usd_cents ?? 0;
+    // Net of cumulative partial refunds; a fully refunded order is
+    // not counted here at all (it lands in the refunds card).
+    period.usdCents += Math.max(
+      0,
+      (row.amount_usd_cents ?? 0) - (row.refunded_usd_cents ?? 0),
+    );
+  } else if (row.currency === 'PKR') {
+    period.pkr += row.amount_pkr ?? 0;
+  }
+}
+
+function addRefundToPeriod(period: SalesPeriod, row: SalesOrderRow): void {
+  period.orders += 1;
+
+  if (row.currency === 'USD') {
+    // The actual refunded total (may include Polar's tax portion);
+    // fall back to the order amount for refunds recorded before
+    // cumulative tracking existed.
+    period.usdCents +=
+      row.refunded_usd_cents && row.refunded_usd_cents > 0
+        ? row.refunded_usd_cents
+        : (row.amount_usd_cents ?? 0);
   } else if (row.currency === 'PKR') {
     period.pkr += row.amount_pkr ?? 0;
   }
@@ -134,7 +157,7 @@ export function computeSalesSummary(
       const refundedAt = row.refunded_at ? Date.parse(row.refunded_at) : NaN;
 
       if (!Number.isNaN(refundedAt) && refundedAt >= bounds.monthStart) {
-        addToPeriod(refundsThisMonth, row);
+        addRefundToPeriod(refundsThisMonth, row);
       }
 
       continue;
@@ -311,7 +334,7 @@ export async function getSalesSummary(): Promise<SalesSummary | null> {
     supabase
       .from('orders')
       .select(
-        'id,order_number,status,currency,amount_pkr,amount_usd_cents,paid_at,refunded_at,is_preorder,release_at_snapshot,ebook_id,bundle_id,ebook:ebooks(title,release_at),bundle:bundles(name)',
+        'id,order_number,status,currency,amount_pkr,amount_usd_cents,refunded_usd_cents,paid_at,refunded_at,is_preorder,release_at_snapshot,ebook_id,bundle_id,ebook:ebooks(title,release_at),bundle:bundles(name)',
       )
       .in('status', ['paid', 'refunded'])
       .order('paid_at', { ascending: false })
@@ -335,6 +358,14 @@ export async function getSalesSummary(): Promise<SalesSummary | null> {
       pending: pendingResult.error?.code,
     });
     return null;
+  }
+
+  if ((ordersResult.data ?? []).length >= 5000) {
+    logWarn('Sales summary hit the 5000-order cap; totals may be incomplete');
+  }
+
+  if ((itemsResult.data ?? []).length >= 10000) {
+    logWarn('Sales summary hit the 10000-item cap; totals may be incomplete');
   }
 
   const orders: SalesOrderRow[] = (

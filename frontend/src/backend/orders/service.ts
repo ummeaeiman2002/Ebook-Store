@@ -12,6 +12,8 @@ import type {
 } from '@/types/domain';
 import {
   computeDiscountedAmount,
+  discountFloorForCurrency,
+  reserveDiscountUse,
   validateDiscountCode,
   type DiscountValidation,
 } from '@/backend/discounts/service';
@@ -134,12 +136,14 @@ async function buildDiscountSnapshot(
   const pkr = computeDiscountedAmount(
     args.effectivePkr,
     validation.discount.percent_off,
+    discountFloorForCurrency('PKR'),
   );
   const usd =
     args.effectiveUsdCents !== null
       ? computeDiscountedAmount(
           args.effectiveUsdCents,
           validation.discount.percent_off,
+          discountFloorForCurrency('USD'),
         )
       : null;
 
@@ -206,6 +210,45 @@ function discountOrderFields(snapshot: DiscountSnapshot | null) {
     discount_amount_pkr: snapshot?.discount_amount_pkr ?? null,
     discount_amount_usd_cents: snapshot?.discount_amount_usd_cents ?? null,
   };
+}
+
+/**
+ * After inserting a discounted pending order, atomically reserve its
+ * discount capacity. Validation alone races: many checkouts can pass
+ * it before any order exists. On refusal/error the order is deleted
+ * so no payable discounted order stands without a reservation.
+ */
+async function reserveDiscountOrDeleteOrder(
+  supabase: SupabaseClient,
+  orderId: string,
+  snapshot: DiscountSnapshot | null,
+): Promise<'ok' | 'exhausted' | 'error'> {
+  if (!snapshot) {
+    return 'ok';
+  }
+
+  const reserved = await reserveDiscountUse(supabase, {
+    codeId: snapshot.discount_code_id,
+    orderId,
+  });
+
+  if (reserved === 'reserved') {
+    return 'ok';
+  }
+
+  const { error: deleteError } = await supabase
+    .from('orders')
+    .delete()
+    .eq('id', orderId);
+
+  if (deleteError) {
+    logError('Order create: unreserved discount order delete failed', {
+      code: deleteError.code,
+      orderId,
+    });
+  }
+
+  return reserved === 'refused' ? 'exhausted' : 'error';
 }
 
 export async function createOrder(
@@ -301,6 +344,20 @@ export async function createOrder(
   });
 
   if (!order) {
+    return { status: 'error' };
+  }
+
+  const reservation = await reserveDiscountOrDeleteOrder(
+    supabase,
+    order.id,
+    discount.snapshot,
+  );
+
+  if (reservation === 'exhausted') {
+    return { status: 'discount-invalid', reason: 'exhausted' };
+  }
+
+  if (reservation === 'error') {
     return { status: 'error' };
   }
 
@@ -451,6 +508,20 @@ export async function createBundleOrder(
   });
 
   if (!order) {
+    return { status: 'error' };
+  }
+
+  const reservation = await reserveDiscountOrDeleteOrder(
+    supabase,
+    order.id,
+    discount.snapshot,
+  );
+
+  if (reservation === 'exhausted') {
+    return { status: 'discount-invalid', reason: 'exhausted' };
+  }
+
+  if (reservation === 'error') {
     return { status: 'error' };
   }
 

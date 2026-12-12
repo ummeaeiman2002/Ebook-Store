@@ -11,6 +11,7 @@ import {
 import {
   computeDiscountedAmount,
   discountErrorMessage,
+  discountFloorForCurrency,
   validateDiscountCode,
 } from '@/backend/discounts/service';
 import { resolveEbookPrice } from '@/features/ebooks/price';
@@ -349,6 +350,7 @@ export async function validateDiscountAction(
     const { discount, total } = computeDiscountedAmount(
       price.amount,
       validation.discount.percent_off,
+      discountFloorForCurrency(price.currency),
     );
 
     return {
@@ -387,6 +389,7 @@ export async function validateDiscountAction(
   const { discount, total } = computeDiscountedAmount(
     price.amount,
     validation.discount.percent_off,
+    discountFloorForCurrency(price.currency),
   );
 
   return {

@@ -33,6 +33,53 @@ function fakeSupabase(state: {
   }
 
   return {
+    async rpc(fn: string, args: Record<string, unknown>) {
+      const order = state.orders.find((row) => row.id === args.p_order_id);
+      if (fn === 'record_polar_refund') {
+        const duplicate = state.audits.some(
+          (row) =>
+            row.action === 'polar_refund_recorded' &&
+            ((row.metadata ?? {}) as Row).polar_refund_id ===
+              args.p_polar_refund_id,
+        );
+        if (!duplicate && order) {
+          state.audits.push({
+            action: 'polar_refund_recorded',
+            entity_id: args.p_order_id,
+            metadata: {
+              polar_order_id: args.p_polar_order_id,
+              polar_refund_id: args.p_polar_refund_id,
+              refund_amount_usd_cents: args.p_amount_usd_cents,
+            },
+          });
+          order.refunded_usd_cents =
+            Number(order.refunded_usd_cents ?? 0) +
+            Number(args.p_amount_usd_cents ?? 0);
+        }
+        return {
+          data: [
+            {
+              cumulative_usd_cents: Number(order?.refunded_usd_cents ?? 0),
+              duplicate,
+            },
+          ],
+          error: null,
+        };
+      }
+      if (fn === 'sync_polar_refunded_amount') {
+        if (order) {
+          order.refunded_usd_cents = Math.max(
+            Number(order.refunded_usd_cents ?? 0),
+            Number(args.p_refunded_usd_cents ?? 0),
+          );
+        }
+        return { data: order?.refunded_usd_cents ?? 0, error: null };
+      }
+      if (fn === 'increment_discount_use') {
+        return { data: true, error: null };
+      }
+      return { data: null, error: null };
+    },
     from(name: string) {
       const rows = table(name);
       const filters: [string, unknown][] = [];
@@ -59,6 +106,27 @@ function fakeSupabase(state: {
           return chain;
         },
         insert(values: Row) {
+          // Simulate migration 0021 unique audit indexes.
+          if (name === 'admin_audit_logs') {
+            const meta = (values.metadata ?? {}) as Row;
+            const key =
+              values.action === 'polar_refund_recorded'
+                ? meta.polar_refund_id
+                : meta.polar_order_id;
+            const duplicate = rows.some(
+              (row) =>
+                row.action === values.action &&
+                ((row.metadata ?? {}) as Row).polar_refund_id ===
+                  meta.polar_refund_id &&
+                ((row.metadata ?? {}) as Row).polar_order_id ===
+                  meta.polar_order_id &&
+                key !== undefined &&
+                key !== null,
+            );
+            if (duplicate) {
+              return Promise.resolve({ error: { code: '23505' } });
+            }
+          }
           rows.push(values);
           return Promise.resolve({ error: null });
         },
@@ -120,6 +188,10 @@ function paidState(): {
         currency: 'USD',
         polar_checkout_id: 'checkout_1',
         polar_order_id: 'polar_order_1',
+        created_at: new Date().toISOString(),
+        refunded_usd_cents: 0,
+        discount_code_id: null,
+        discount_counted_at: null,
       },
     ],
     purchases: [
@@ -155,8 +227,9 @@ describe('processPolarWebhook refunds', () => {
     expect(state.orders[0].status).toBe('refunded');
     expect(state.orders[0].refunded_at).toBeTruthy();
     expect(state.downloadLinks[0].revoked_at).toBeTruthy();
-    expect(state.audits).toHaveLength(1);
-    expect(state.audits[0].action).toBe('polar_refund_confirmed');
+    expect(
+      state.audits.map((audit) => audit.action),
+    ).toEqual(['polar_refund_recorded', 'polar_refund_confirmed']);
   });
 
   it('keeps the order paid on a partial refund', async () => {
@@ -176,8 +249,9 @@ describe('processPolarWebhook refunds', () => {
       },
     });
 
-    expect(result).toEqual({ status: 'ok', action: 'ignored' });
+    expect(result).toEqual({ status: 'ok', action: 'partial-refund' });
     expect(state.orders[0].status).toBe('paid');
+    expect(state.orders[0].refunded_usd_cents).toBe(100);
     expect(state.downloadLinks[0].revoked_at).toBeNull();
   });
 
@@ -206,7 +280,7 @@ describe('processPolarWebhook refunds', () => {
     expect(state.orders[0].status).toBe('refunded');
   });
 
-  it('rejects a checkout id mismatch', async () => {
+  it('accepts a second checkout when signed metadata and amount match', async () => {
     const state = paidState();
     state.orders[0].status = 'pending_payment';
     state.orders[0].polar_order_id = null;
@@ -229,7 +303,34 @@ describe('processPolarWebhook refunds', () => {
       },
     });
 
-    expect(result).toEqual({ status: 'invalid', reason: 'checkout mismatch' });
-    expect(state.orders[0].status).toBe('pending_payment');
+    expect(result).toEqual({ status: 'ok', action: 'paid' });
+    expect(state.orders[0].status).toBe('paid');
+    expect(state.orders[0].polar_checkout_id).toBe('checkout_other');
+  });
+
+  it('pays via the stored checkout id when metadata is absent', async () => {
+    const state = paidState();
+    state.orders[0].status = 'pending_payment';
+    state.orders[0].polar_order_id = null;
+
+    const result = await processPolarWebhook(fakeSupabase(state), {
+      webhookId: 'wh_5',
+      rawEvent: {
+        type: 'order.paid',
+        data: {
+          id: 'polar_order_3',
+          status: 'paid',
+          currency: 'usd',
+          subtotal_amount: 499,
+          discount_amount: 0,
+          checkout_id: 'checkout_1',
+          metadata: {},
+        },
+      },
+    });
+
+    // Found via the stored checkout id with no metadata: the normal
+    // path, no mismatch.
+    expect(result).toEqual({ status: 'ok', action: 'paid' });
   });
 });

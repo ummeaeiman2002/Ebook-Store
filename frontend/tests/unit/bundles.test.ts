@@ -33,17 +33,71 @@ function fakeSupabase(tables: Record<string, Row[]>) {
   }
 
   const client = {
+    async rpc(fn: string, args: Record<string, unknown>) {
+      if (fn === 'reserve_discount_use') {
+        return { data: true, error: null };
+      }
+      if (fn === 'record_polar_refund') {
+        const order = rowsFor('orders').find(
+          (row) => row.id === args.p_order_id,
+        );
+        const audits = rowsFor('admin_audit_logs');
+        const duplicate = audits.some(
+          (row) =>
+            row.action === 'polar_refund_recorded' &&
+            (row.metadata as Row)?.polar_refund_id === args.p_polar_refund_id,
+        );
+        if (!duplicate && order) {
+          audits.push({
+            action: 'polar_refund_recorded',
+            entity_id: args.p_order_id,
+            metadata: { polar_refund_id: args.p_polar_refund_id },
+          });
+          order.refunded_usd_cents =
+            Number(order.refunded_usd_cents ?? 0) +
+            Number(args.p_amount_usd_cents ?? 0);
+        }
+        return {
+          data: [
+            {
+              cumulative_usd_cents: Number(order?.refunded_usd_cents ?? 0),
+              duplicate,
+            },
+          ],
+          error: null,
+        };
+      }
+      if (fn === 'sync_polar_refunded_amount') {
+        const order = rowsFor('orders').find(
+          (row) => row.id === args.p_order_id,
+        );
+        if (order) {
+          order.refunded_usd_cents = Math.max(
+            Number(order.refunded_usd_cents ?? 0),
+            Number(args.p_refunded_usd_cents ?? 0),
+          );
+        }
+        return { data: order?.refunded_usd_cents ?? 0, error: null };
+      }
+      return { data: null, error: null };
+    },
     from(name: string) {
       const rows = rowsFor(name);
       const filters: [string, unknown][] = [];
       let updateValues: Row | null = null;
       let inserted: Row[] | null = null;
+      let deleting = false;
 
+      const gtFilters: [string, unknown][] = [];
       const matches = (row: Row) =>
         filters.every(([column, value]) =>
           Array.isArray(value)
             ? value.includes(row[column])
             : row[column] === value,
+        ) &&
+        gtFilters.every(
+          ([column, value]) =>
+            String(row[column] ?? '') > String(value ?? ''),
         );
 
       const builder = {
@@ -60,6 +114,10 @@ function fakeSupabase(tables: Record<string, Row[]>) {
         },
         is(column: string, value: unknown) {
           filters.push([column, value]);
+          return builder;
+        },
+        gt(column: string, value: unknown) {
+          gtFilters.push([column, value]);
           return builder;
         },
         order() {
@@ -79,6 +137,7 @@ function fakeSupabase(tables: Record<string, Row[]>) {
           return builder;
         },
         delete() {
+          deleting = true;
           return builder;
         },
         async maybeSingle() {
@@ -103,6 +162,13 @@ function fakeSupabase(tables: Record<string, Row[]>) {
         then(
           resolve: (value: { data: unknown; error: null }) => void,
         ) {
+          if (deleting) {
+            const kept = rows.filter((row) => !matches(row));
+            rows.length = 0;
+            rows.push(...kept);
+            resolve({ data: null, error: null });
+            return;
+          }
           if (updateValues) {
             for (const row of rows) {
               if (matches(row)) {
@@ -481,6 +547,8 @@ function polarTables(orderOverrides: Partial<Row> = {}) {
         ebook_id: null,
         bundle_id: BUNDLE_ID,
         discount_code_id: null,
+        created_at: new Date().toISOString(),
+        refunded_usd_cents: 0,
         ...orderOverrides,
       },
     ],
