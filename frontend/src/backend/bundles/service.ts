@@ -23,7 +23,7 @@ const pricePkrSchema = z
   .min(1, 'Enter a price in PKR.')
   .regex(/^\d+$/, 'Use whole rupees only.')
   .transform((value) => Number(value))
-  .pipe(z.number().int().min(0, 'Price cannot be negative.').max(1_000_000));
+  .pipe(z.number().int().min(1, 'Price must be at least Rs 1.').max(1_000_000));
 
 const priceUsdSchema = z
   .string()

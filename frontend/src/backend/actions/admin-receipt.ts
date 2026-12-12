@@ -83,6 +83,14 @@ export async function resendReceiptAction(
     return { status: 'error', message: 'Order not found.' };
   }
 
+  if (result.status === 'already-sent') {
+    return {
+      status: 'success',
+      message:
+        'A receipt was sent moments ago. Wait a minute before resending.',
+    };
+  }
+
   if (result.status !== 'sent') {
     return {
       status: 'error',

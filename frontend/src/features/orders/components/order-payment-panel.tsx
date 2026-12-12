@@ -163,10 +163,10 @@ export function OrderPaymentPanel({
 
       <p className="text-sm text-muted-foreground">
         Send exactly{' '}
-        <span className="font-semibold text-foreground">{amountLabel}</span> and
-        use order number{' '}
-        <span className="font-mono text-foreground">{orderNumber}</span> as the
-        payment reference or note.
+        <span className="font-semibold text-foreground">{amountLabel}</span>.
+        After paying, enter the transaction ID from your bank or wallet
+        receipt below. The transaction ID is the number your payment app
+        gives you; it is not your order number.
       </p>
 
       {submission?.status === 'rejected' && (
@@ -260,6 +260,33 @@ export function OrderPaymentPanel({
           ) : (
             <p className="text-xs text-muted-foreground">
               Copy the transaction ID from your bank or wallet receipt.
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="statedAmountPkr">Amount you sent (PKR)</Label>
+          <Input
+            id="statedAmountPkr"
+            name="statedAmountPkr"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            required
+            placeholder={String(amount)}
+            aria-invalid={Boolean(
+              state.status === 'field-error' &&
+                state.fieldErrors.statedAmountPkr,
+            )}
+          />
+          {state.status === 'field-error' &&
+          state.fieldErrors.statedAmountPkr ? (
+            <p className="text-xs text-destructive">
+              {state.fieldErrors.statedAmountPkr}
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Enter the exact amount you sent, in rupees.
             </p>
           )}
         </div>

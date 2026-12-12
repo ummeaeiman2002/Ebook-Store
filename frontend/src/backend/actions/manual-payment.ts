@@ -20,7 +20,7 @@ export type ManualPaymentFormState =
       status: 'field-error';
       fieldErrors: Partial<
         Record<
-          'buyerEmail' | 'paymentMethod' | 'reference' | 'note' | 'screenshot',
+          'buyerEmail' | 'paymentMethod' | 'reference' | 'statedAmountPkr' | 'note' | 'screenshot',
           string
         >
       >;
@@ -32,13 +32,13 @@ function extractFieldErrors(
   issues: { path: PropertyKey[]; message: string }[],
 ): Partial<
   Record<
-    'buyerEmail' | 'paymentMethod' | 'reference' | 'note' | 'screenshot',
+    'buyerEmail' | 'paymentMethod' | 'reference' | 'statedAmountPkr' | 'note' | 'screenshot',
     string
   >
 > {
   const fieldErrors: Partial<
     Record<
-      'buyerEmail' | 'paymentMethod' | 'reference' | 'note' | 'screenshot',
+      'buyerEmail' | 'paymentMethod' | 'reference' | 'statedAmountPkr' | 'note' | 'screenshot',
       string
     >
   > = {};
@@ -50,6 +50,7 @@ function extractFieldErrors(
       (field === 'buyerEmail' ||
         field === 'paymentMethod' ||
         field === 'reference' ||
+        field === 'statedAmountPkr' ||
         field === 'note' ||
         field === 'screenshot') &&
       !fieldErrors[field]
@@ -70,6 +71,7 @@ export async function submitManualPaymentAction(
     buyerEmail: formData.get('buyerEmail'),
     paymentMethod: formData.get('paymentMethod'),
     reference: formData.get('reference'),
+    statedAmountPkr: formData.get('statedAmountPkr'),
     note: formData.get('note') ?? undefined,
   });
 
@@ -166,6 +168,7 @@ export async function submitManualPaymentAction(
     buyerEmail: input.buyerEmail,
     paymentMethod: input.paymentMethod,
     reference: input.reference,
+    statedAmountPkr: input.statedAmountPkr,
     note: input.note,
     screenshot: {
       bytes: screenshotBytes,
@@ -201,6 +204,18 @@ export async function submitManualPaymentAction(
         status: 'error',
         message:
           'You already submitted a payment proof for this order. Please wait for the store owner to review it.',
+      };
+    case 'expired':
+      return {
+        status: 'error',
+        message:
+          'This order has expired (orders must be paid within 7 days), so this payment cannot be accepted for it. Please place a new order. If you already sent the money, contact the store owner with your transaction ID for a refund or help.',
+      };
+    case 'unavailable':
+      return {
+        status: 'error',
+        message:
+          'This ebook is temporarily unavailable, so this payment cannot be accepted right now. If you already sent the money, contact the store owner with your transaction ID for a refund or help.',
       };
     case 'not-found':
       return {

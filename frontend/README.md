@@ -132,6 +132,9 @@ be exposed with a `NEXT_PUBLIC_` prefix.
    - `supabase/migrations/0016_reviews.sql`
    - `supabase/migrations/0017_reviews_column_grants.sql`
    - `supabase/migrations/0018_ebook_samples.sql`
+   - `supabase/migrations/0019_bundles.sql`
+   - `supabase/migrations/0020_email_receipts.sql`
+   - `supabase/migrations/0021_money_hardening.sql`
 4. Create an admin user in Supabase Dashboard > Authentication > Users >
    Add user. Enter the admin email and a strong password, and enable
    Auto Confirm so the account can sign in immediately. Then copy the
@@ -374,7 +377,27 @@ the default load check because they require live data and consume storage.
   Polar secrets are server-only and are never exposed to the browser.
   Never commit `.env.local` or paste secret values into chat/tickets.
 - Apply migrations deliberately and back up important data before risky
-  production changes.
+  production changes. Migration `0021_money_hardening.sql` must be applied
+  BEFORE deploying the matching code: the app reads/writes its new columns
+  (cumulative refunds, discount claim, buyer-stated amount) and calls its
+  RPCs (discount reservation, refund recording).
+- Set `TRUSTED_EDGE` to the platform in front of the app (`vercel` or
+  `cloudflare`). Only that platform's IP/country headers are trusted; the
+  other platform's headers are client-spoofable. If it is unset in
+  production the store fails closed: country is unknown, so everyone gets
+  USD card checkout only and PKR/JazzCash disappears for Pakistan buyers.
+- Pending orders expire 7 days after creation on every payment path. A
+  Polar payment that arrives after expiry, or a second Polar payment for
+  an already-paid order, is not fulfilled; it is queued in the admin audit
+  log as `expired_order_payment_refund_needed` /
+  `duplicate_payment_refund_needed` for a manual refund in Polar. Check
+  the order's audit history when a buyer reports a double charge.
+- Known limitation: partial Polar refunds are accumulated from
+  `refund.created`/`refund.updated` events (deduped by refund id);
+  `order.updated` refunded amounts only confirm/sync full refunds, so a
+  missed refund event can understate the cumulative partial total until
+  the refund completes. Sales revenue is net of the recorded cumulative
+  partial refunds.
 - Security headers are set in `next.config.ts` (nosniff, frame denial, referrer
   policy, permissions policy, COOP, HSTS).
 - The in-memory rate limiter is per-instance and best-effort. It bounds its

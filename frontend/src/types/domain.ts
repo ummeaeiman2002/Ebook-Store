@@ -41,6 +41,8 @@ export type ManualPaymentSubmission = {
   order_id: string;
   payment_method: ManualPaymentMethodId;
   reference: string;
+  /** Amount the buyer says they sent (PKR); null on older proofs. */
+  stated_amount_pkr: number | null;
   note: string | null;
   /** Private storage path of the buyer's payment screenshot, if any. */
   screenshot_path: string | null;
@@ -233,6 +235,8 @@ export type Order = {
   polar_checkout_expires_at?: string | null;
   /** Verified Polar order id that paid this order, if any. */
   polar_order_id?: string | null;
+  /** Cumulative USD cents refunded via Polar. */
+  refunded_usd_cents?: number;
 };
 
 export type Purchase = {

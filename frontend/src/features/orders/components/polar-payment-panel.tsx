@@ -36,7 +36,12 @@ export function PolarPaymentPanel({
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <span className="text-sm text-muted-foreground">Amount due</span>
-        <span className="text-lg font-semibold">{amountLabel}</span>
+        <span className="text-right">
+          <span className="text-lg font-semibold">{amountLabel}</span>
+          <span className="block text-xs text-muted-foreground">
+            + applicable tax calculated by Polar at checkout
+          </span>
+        </span>
       </div>
 
       <p className="text-sm text-muted-foreground">

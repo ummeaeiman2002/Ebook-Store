@@ -8,6 +8,15 @@ export const manualPaymentMethodSchema = z.enum([
   'easypaisa',
 ]);
 
+/**
+ * Canonical transaction reference: spaces and dashes removed, upper
+ * case. Stored and deduplicated in this form so the same payment
+ * cannot be resubmitted by reformatting ("1234 5678" vs "1234-5678").
+ */
+export function normalizePaymentReference(raw: string): string {
+  return raw.replace(/[\s-]/g, '').toUpperCase();
+}
+
 export const submitManualPaymentSchema = z.object({
   orderNumber: orderNumberSchema,
   buyerEmail: z
@@ -21,7 +30,25 @@ export const submitManualPaymentSchema = z.object({
     .string()
     .trim()
     .min(3, 'Enter the transaction ID or reference from your receipt.')
-    .max(200, 'Use 200 characters or fewer.'),
+    .max(200, 'Use 200 characters or fewer.')
+    .refine(
+      (value) => normalizePaymentReference(value).length >= 3,
+      'Enter the transaction ID or reference from your receipt.',
+    ),
+  // The amount the buyer says they sent, so the admin can compare it
+  // with the expected order amount before approving.
+  statedAmountPkr: z
+    .string()
+    .trim()
+    .regex(/^\d+$/, 'Enter the amount you sent in PKR, numbers only.')
+    .transform((value) => Number(value))
+    .pipe(
+      z
+        .number()
+        .int()
+        .min(1, 'Enter the amount you sent in PKR.')
+        .max(1_000_000, 'Use 1,000,000 or less.'),
+    ),
   note: z
     .string()
     .trim()

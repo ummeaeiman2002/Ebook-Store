@@ -189,6 +189,13 @@ export default async function AdminEbooksPage({
                       <td className="px-4 py-3">
                         <div className="flex flex-col items-start gap-1">
                           <EbookStatusBadge status={ebook.status} />
+                          {ebook.status === "published" &&
+                          !ebook.pdf_path &&
+                          !isEbookPreorder(ebook) ? (
+                            <Badge variant="destructive">
+                              No PDF — checkout blocked
+                            </Badge>
+                          ) : null}
                           {isEbookPreorder(ebook) && ebook.release_at ? (
                             <>
                               <Badge>Pre-Order</Badge>

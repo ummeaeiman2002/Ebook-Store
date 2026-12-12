@@ -5,6 +5,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { recordDiscountUse } from '@/backend/discounts/service';
 import { sendOrderReceipt } from '@/backend/email/service';
 import { logError } from '@/backend/lib/logger';
+import { isPendingOrderExpired } from '@/backend/orders/expiry';
+import { checkOrderProductAvailability } from '@/backend/orders/product-availability';
 import type { ManualPaymentMethodId, ManualPaymentStatus } from '@/types/domain';
 
 type SubmissionRow = {
@@ -18,6 +20,9 @@ type SubmissionRow = {
 type OrderRow = {
   id: string;
   status: string;
+  created_at: string;
+  ebook_id: string | null;
+  bundle_id: string | null;
 };
 
 export type ReviewManualPaymentResult =
@@ -30,6 +35,8 @@ export type ReviewManualPaymentResult =
   | { status: 'not-found' }
   | { status: 'not-reviewable' }
   | { status: 'order-not-payable' }
+  | { status: 'order-expired' }
+  | { status: 'product-unavailable' }
   | { status: 'error' };
 
 async function loadSubmission(
@@ -58,7 +65,7 @@ async function loadOrderStatus(
 ): Promise<{ order: OrderRow | null; error: boolean }> {
   const { data, error } = await supabase
     .from('orders')
-    .select('id,status')
+    .select('id,status,created_at,ebook_id,bundle_id')
     .eq('id', orderId)
     .maybeSingle();
 
@@ -89,6 +96,10 @@ export async function approveManualPayment(
   const submission = loaded.submission;
 
   if (submission.status === 'approved') {
+    // Re-drive the idempotent side effects in case the first
+    // approval died between the paid flip and counting/emailing.
+    await recordDiscountUse(supabase, submission.order_id);
+    await sendOrderReceipt(supabase, submission.order_id);
     return {
       status: 'ok',
       orderId: submission.order_id,
@@ -114,6 +125,23 @@ export async function approveManualPayment(
   const order = loadedOrder.order;
 
   if (order.status === 'pending_payment') {
+    // Pending orders expire after 7 days: approving a stale order
+    // would honor an old price snapshot. The admin refunds the
+    // buyer or asks them to place a fresh order.
+    if (isPendingOrderExpired(order.created_at)) {
+      return { status: 'order-expired' };
+    }
+
+    const availability = await checkOrderProductAvailability(supabase, order);
+
+    if (availability.status === 'error') {
+      return { status: 'error' };
+    }
+
+    if (availability.status === 'unavailable') {
+      return { status: 'product-unavailable' };
+    }
+
     const paidAt = new Date().toISOString();
 
     const { data: updatedOrder, error: orderError } = await supabase
@@ -141,7 +169,12 @@ export async function approveManualPayment(
     // Email the buyer their receipt (order number + store links,
     // never a download link). Idempotent, never blocks approval.
     await sendOrderReceipt(supabase, order.id);
-  } else if (order.status !== 'paid') {
+  } else if (order.status === 'paid') {
+    // Already paid (retry after a partial failure): re-drive the
+    // claim-guarded discount counting and receipt.
+    await recordDiscountUse(supabase, order.id);
+    await sendOrderReceipt(supabase, order.id);
+  } else {
     return { status: 'order-not-payable' };
   }
 

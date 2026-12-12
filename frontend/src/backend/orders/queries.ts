@@ -530,6 +530,8 @@ export type AdminOrderDetail = {
     status: OrderStatus;
     paid_at: string | null;
     receipt_sent_at: string | null;
+    polar_order_id: string | null;
+    refunded_usd_cents: number;
     created_at: string;
     updated_at: string;
     buyer: {
@@ -575,7 +577,7 @@ export async function getAdminOrderDetail(
   const { data: order, error: orderError } = await supabase
     .from('orders')
     .select(
-      'id,order_number,ebook_id,bundle_id,buyer_id,amount_pkr,amount_usd_cents,currency,is_preorder,release_at_snapshot,status,paid_at,receipt_sent_at,created_at,updated_at,buyer:buyers(id,name,email,mobile,created_at),ebook:ebooks(id,title,slug,release_at),bundle:bundles(id,name,slug)',
+      'id,order_number,ebook_id,bundle_id,buyer_id,amount_pkr,amount_usd_cents,currency,is_preorder,release_at_snapshot,status,paid_at,receipt_sent_at,polar_order_id,refunded_usd_cents,created_at,updated_at,buyer:buyers(id,name,email,mobile,created_at),ebook:ebooks(id,title,slug,release_at),bundle:bundles(id,name,slug)',
     )
     .eq('id', orderId)
     .maybeSingle();
@@ -697,7 +699,7 @@ export async function getAdminOrderDetail(
   const { data: manualPaymentRows, error: manualPaymentError } = await supabase
     .from('manual_payment_submissions')
     .select(
-      'id,order_id,payment_method,reference,note,screenshot_path,status,submitted_at,reviewed_at,rejection_reason',
+      'id,order_id,payment_method,reference,stated_amount_pkr,note,screenshot_path,status,submitted_at,reviewed_at,rejection_reason',
     )
     .eq('order_id', orderId)
     .order('submitted_at', { ascending: false });

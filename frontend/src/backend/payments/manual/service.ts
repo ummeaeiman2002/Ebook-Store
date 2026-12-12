@@ -7,8 +7,10 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getManualPaymentConfig } from '@/backend/config/env';
 import { canUseManualPayments } from '@/backend/currency/resolver';
 import { logError } from '@/backend/lib/logger';
+import { isPendingOrderExpired } from '@/backend/orders/expiry';
+import { checkOrderProductAvailability } from '@/backend/orders/product-availability';
 import type { ManualPaymentMethodId } from '@/types/domain';
-import { PAYMENT_PROOF_BUCKET } from './validation';
+import { normalizePaymentReference, PAYMENT_PROOF_BUCKET } from './validation';
 
 export type SubmitManualPaymentResult =
   | { status: 'ok'; submissionId: string }
@@ -21,6 +23,8 @@ export type SubmitManualPaymentResult =
   | { status: 'not-configured' }
   | { status: 'geo-restricted' }
   | { status: 'screenshot-required' }
+  | { status: 'expired' }
+  | { status: 'unavailable' }
   | { status: 'error' };
 
 export type PaymentScreenshot = {
@@ -33,6 +37,9 @@ type OrderRow = {
   id: string;
   status: string;
   currency: string;
+  created_at: string;
+  ebook_id: string | null;
+  bundle_id: string | null;
   buyer: { email: string } | null;
 };
 
@@ -43,6 +50,7 @@ export async function submitManualPayment(
     buyerEmail: string;
     paymentMethod: ManualPaymentMethodId;
     reference: string;
+    statedAmountPkr: number;
     note?: string;
     screenshot?: PaymentScreenshot;
     country?: string | null;
@@ -56,7 +64,7 @@ export async function submitManualPayment(
 
   const { data: order, error: orderError } = await supabase
     .from('orders')
-    .select('id,status,currency,buyer:buyers(email)')
+    .select('id,status,currency,created_at,ebook_id,bundle_id,buyer:buyers(email)')
     .eq('order_number', normalized)
     .maybeSingle();
 
@@ -88,6 +96,25 @@ export async function submitManualPayment(
     return { status: 'not-payable' };
   }
 
+  // Pending orders expire after 7 days; a proof for a stale order
+  // cannot be approved, so refuse it here with a clear message.
+  if (isPendingOrderExpired(typedOrder.created_at)) {
+    return { status: 'expired' };
+  }
+
+  const availability = await checkOrderProductAvailability(
+    supabase,
+    typedOrder,
+  );
+
+  if (availability.status === 'error') {
+    return { status: 'error' };
+  }
+
+  if (availability.status === 'unavailable') {
+    return { status: 'unavailable' };
+  }
+
   // Owner rule: the manual bank/JazzCash/Easypaisa route is Pakistan-only.
   // International orders pay by card through Polar, and a known non-PK
   // visitor can never submit a manual proof.
@@ -116,30 +143,39 @@ export async function submitManualPayment(
   // transaction reference or the same screenshot bytes may not appear on
   // another live (pending or approved) proof. Database unique indexes
   // (migration 0012) back this check against races.
-  const normalizedReference = input.reference.trim().toUpperCase();
+  const normalizedReference = normalizePaymentReference(input.reference);
   const screenshotSha256 = createHash('sha256')
     .update(input.screenshot.bytes)
     .digest('hex');
 
-  const escapedReference = normalizedReference.replace(/[%_\\]/g, '\\$&');
+  // Two separate equality queries (no interpolated .or() filter):
+  // the normalized reference, then the screenshot hash.
+  const [referenceDupes, screenshotDupes] = await Promise.all([
+    supabase
+      .from('manual_payment_submissions')
+      .select('id,order_id')
+      .in('status', ['pending_review', 'approved'])
+      .eq('reference', normalizedReference)
+      .limit(5),
+    supabase
+      .from('manual_payment_submissions')
+      .select('id,order_id')
+      .in('status', ['pending_review', 'approved'])
+      .eq('screenshot_sha256', screenshotSha256)
+      .limit(5),
+  ]);
 
-  const { data: duplicates, error: duplicateError } = await supabase
-    .from('manual_payment_submissions')
-    .select('id,order_id')
-    .in('status', ['pending_review', 'approved'])
-    .or(
-      `reference.ilike.${escapedReference},screenshot_sha256.eq.${screenshotSha256}`,
-    )
-    .limit(5);
-
-  if (duplicateError) {
+  if (referenceDupes.error || screenshotDupes.error) {
     logError('Manual payment: duplicate check failed', {
-      code: duplicateError.code,
+      code: referenceDupes.error?.code ?? screenshotDupes.error?.code,
     });
     return { status: 'error' };
   }
 
-  const foreignDuplicate = (duplicates ?? []).some(
+  const foreignDuplicate = [
+    ...(referenceDupes.data ?? []),
+    ...(screenshotDupes.data ?? []),
+  ].some(
     (row) => (row as { order_id: string }).order_id !== typedOrder.id,
   );
 
@@ -167,7 +203,8 @@ export async function submitManualPayment(
     .insert({
       order_id: typedOrder.id,
       payment_method: input.paymentMethod,
-      reference: input.reference,
+      reference: normalizedReference,
+      stated_amount_pkr: input.statedAmountPkr,
       note: input.note ?? null,
       screenshot_path: screenshotPath,
       screenshot_sha256: screenshotSha256,

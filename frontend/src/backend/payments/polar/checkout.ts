@@ -4,6 +4,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { getPolarConfig } from '@/backend/config/env';
 import { logError } from '@/backend/lib/logger';
+import {
+  isPendingOrderExpired,
+  PENDING_ORDER_TTL_MS,
+} from '@/backend/orders/expiry';
+import { checkOrderProductAvailability } from '@/backend/orders/product-availability';
 import type { OrderStatus } from '@/types/domain';
 import {
   createPolarCheckoutSession,
@@ -21,6 +26,8 @@ type CheckoutOrderRow = {
   polar_checkout_id: string | null;
   polar_checkout_url: string | null;
   polar_checkout_expires_at: string | null;
+  ebook_id: string | null;
+  bundle_id: string | null;
   buyer: { id: string; email: string } | null;
   ebook: {
     id: string;
@@ -43,9 +50,8 @@ export type EnsurePolarCheckoutResult =
   | { status: 'unconfigured' }
   | { status: 'not-found' }
   | { status: 'not-payable' }
+  | { status: 'unavailable' }
   | { status: 'error' };
-
-const PENDING_ORDER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 function checkoutStillValid(row: CheckoutOrderRow): boolean {
   if (
@@ -68,7 +74,7 @@ function checkoutStillValid(row: CheckoutOrderRow): boolean {
 }
 
 function orderExpired(row: CheckoutOrderRow): boolean {
-  return Date.now() - new Date(row.created_at).getTime() >= PENDING_ORDER_TTL_MS;
+  return isPendingOrderExpired(row.created_at);
 }
 
 /**
@@ -96,7 +102,7 @@ export async function ensurePolarCheckoutForOrder(
   const { data, error } = await supabase
     .from('orders')
     .select(
-      'id,order_number,status,amount_usd_cents,currency,created_at,polar_checkout_id,polar_checkout_url,polar_checkout_expires_at,buyer:buyers(id,email),ebook:ebooks(id,title,polar_product_id,polar_price_id,polar_price_amount_cents),bundle:bundles(id,name,polar_product_id,polar_price_id,polar_price_amount_cents)',
+      'id,order_number,status,amount_usd_cents,currency,created_at,polar_checkout_id,polar_checkout_url,polar_checkout_expires_at,ebook_id,bundle_id,buyer:buyers(id,email),ebook:ebooks(id,title,polar_product_id,polar_price_id,polar_price_amount_cents),bundle:bundles(id,name,polar_product_id,polar_price_id,polar_price_amount_cents)',
     )
     .eq('order_number', normalized)
     .maybeSingle();
@@ -146,6 +152,18 @@ export async function ensurePolarCheckoutForOrder(
   // forever at a stale snapshot price. The buyer places a fresh order.
   if (orderExpired(order)) {
     return { status: 'not-payable' };
+  }
+
+  // The product may have been unpublished (or lost its PDF) after
+  // checkout; never send the buyer to pay for an undeliverable ebook.
+  const availability = await checkOrderProductAvailability(supabase, order);
+
+  if (availability.status === 'error') {
+    return { status: 'error' };
+  }
+
+  if (availability.status === 'unavailable') {
+    return { status: 'unavailable' };
   }
 
   if (checkoutStillValid(order)) {

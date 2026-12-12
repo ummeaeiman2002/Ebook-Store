@@ -380,6 +380,33 @@ describe('duplicate and expired payments (M2, M3)', () => {
     ).toHaveLength(1);
   });
 
+it('never fulfils an order whose full refund landed before the paid event', async () => {
+    const state = baseState({
+      status: 'pending_payment',
+      polar_order_id: null,
+      refunded_usd_cents: 594,
+    });
+
+    const result = await processPolarWebhook(fakeSupabase(state), {
+      webhookId: 'wh_pre_refunded',
+      rawEvent: paidEvent('polar_order_1'),
+    });
+
+    expect(result).toEqual({ status: 'ok', action: 'refunded' });
+    expect(state.orders[0].status).toBe('refunded');
+    expect((state.orders[0] as Row).paid_at).toBeTruthy();
+    expect(state.downloadLinks[0].revoked_at).toBeTruthy();
+  });
+
+  it('acknowledges the same payment redelivered after refund', async () => {
+    const state = baseState({ status: 'refunded' });
+    const result = await processPolarWebhook(fakeSupabase(state), {
+      webhookId: 'wh_after_refund',
+      rawEvent: paidEvent('polar_order_1'),
+    });
+    expect(result).toEqual({ status: 'ok', action: 'duplicate' });
+  });
+
   it('re-drives discount counting on duplicate delivery of the same payment', async () => {
     const state = baseState({
       discount_code_id: 'code-1',

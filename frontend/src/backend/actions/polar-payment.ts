@@ -76,6 +76,12 @@ export async function startPolarPaymentAction(
         status: 'error',
         message: 'We could not find this order.',
       };
+    case 'unavailable':
+      return {
+        status: 'error',
+        message:
+          'This ebook is temporarily unavailable, so payment cannot be taken right now. Please contact the store owner.',
+      };
     case 'not-payable':
       return {
         status: 'error',

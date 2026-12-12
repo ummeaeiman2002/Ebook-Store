@@ -30,6 +30,7 @@ type ReceiptOrderRow = {
   is_preorder: boolean;
   release_at_snapshot: string | null;
   receipt_sent_at: string | null;
+  buyer_name_snapshot: string | null;
   buyer: { name: string; email: string } | null;
   ebook: { title: string; release_at: string | null } | null;
   bundle: { name: string } | null;
@@ -86,7 +87,7 @@ export async function sendOrderReceipt(
     const { data: orderData, error: orderError } = await supabase
       .from('orders')
       .select(
-        'id,order_number,status,currency,amount_pkr,amount_usd_cents,paid_at,is_preorder,release_at_snapshot,receipt_sent_at,buyer:buyers(name,email),ebook:ebooks(title,release_at),bundle:bundles(name)',
+        'id,order_number,status,currency,amount_pkr,amount_usd_cents,paid_at,is_preorder,release_at_snapshot,receipt_sent_at,buyer_name_snapshot,buyer:buyers(name,email),ebook:ebooks(title,release_at),bundle:bundles(name)',
       )
       .eq('id', orderId)
       .maybeSingle();
@@ -125,9 +126,20 @@ export async function sendOrderReceipt(
 
     // Claim the send. Without force, only the caller that stamps a
     // still-null receipt_sent_at may send; everyone else sees
-    // 'already-sent'. With force (admin resend) the stamp always
-    // moves, and the previous value is kept for rollback.
+    // 'already-sent'. With force (admin resend) the claim is still
+    // conditional on the stamp we just read, so two concurrent
+    // resends cannot both send, and a resend within a minute of the
+    // last send is refused as a double-click.
     const previousReceiptSentAt = order.receipt_sent_at;
+
+    if (
+      options.force &&
+      previousReceiptSentAt &&
+      Date.now() - new Date(previousReceiptSentAt).getTime() < 60_000
+    ) {
+      return { status: 'already-sent' };
+    }
+
     const claimedAt = new Date().toISOString();
     let claimQuery = supabase
       .from('orders')
@@ -135,8 +147,10 @@ export async function sendOrderReceipt(
       .eq('id', order.id)
       .eq('status', 'paid');
 
-    if (!options.force) {
+    if (!options.force || !previousReceiptSentAt) {
       claimQuery = claimQuery.is('receipt_sent_at', null);
+    } else {
+      claimQuery = claimQuery.eq('receipt_sent_at', previousReceiptSentAt);
     }
 
     const { data: claimed, error: claimError } = await claimQuery
@@ -169,7 +183,9 @@ export async function sendOrderReceipt(
 
     const email = buildReceiptEmail({
       orderNumber: order.order_number,
-      buyerName: order.buyer.name,
+      // Greet the name from the order snapshot, not the buyer row
+      // a later unverified checkout may have rewritten.
+      buyerName: order.buyer_name_snapshot ?? order.buyer.name,
       bundleName: order.bundle?.name ?? null,
       items,
       currency,
@@ -187,6 +203,13 @@ export async function sendOrderReceipt(
         headers: {
           Authorization: `Bearer ${config.resendApiKey}`,
           'Content-Type': 'application/json',
+          // Provider-side dedupe: a retry of the same send (claim
+          // rolled back after a lost response) reuses the key, so
+          // Resend delivers once. An admin force-resend is a new
+          // send and gets a fresh key from its claim stamp.
+          'Idempotency-Key': options.force
+            ? `order-receipt-${order.id}-${claimedAt}`
+            : `order-receipt-${order.id}`,
         },
         body: JSON.stringify({
           from: config.from,

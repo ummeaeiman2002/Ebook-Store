@@ -617,7 +617,10 @@ export async function processPolarWebhook(
   // as a 400. Queue an admin-visible refund-needed entry (deduped by
   // Polar order id) and acknowledge so Polar stops retrying.
   if (
-    (order.status === 'paid' || order.status === 'refunded') &&
+    (order.status === 'paid' ||
+      order.status === 'refunded' ||
+      order.status === 'cancelled' ||
+      order.status === 'failed') &&
     order.polar_order_id !== polarOrder.id
   ) {
     logWarn('Polar webhook: duplicate payment needs refund', {
@@ -660,6 +663,17 @@ export async function processPolarWebhook(
     return { status: 'ok', action: 'duplicate' };
   }
 
+  if (order.status === 'refunded') {
+    // The same payment redelivered after its refund: acknowledge.
+    await recordWebhookEvent(supabase, {
+      webhookId: args.webhookId,
+      eventType: type,
+      polarOrderId: polarOrder.id,
+      orderId: order.id,
+    });
+    return { status: 'ok', action: 'duplicate' };
+  }
+
   if (order.status !== 'pending_payment') {
     return { status: 'invalid', reason: 'order is not payable' };
   }
@@ -693,6 +707,63 @@ export async function processPolarWebhook(
   }
 
   const reconciled = reconcilePolarOrderAmount(order, polarOrder);
+
+  // A full refund was already recorded for this order (an
+  // order.updated refund landed before the paid event). Never
+  // fulfil it: flip straight to refunded with both timestamps.
+  if (
+    reconciled.ok &&
+    order.amount_usd_cents !== null &&
+    (order.refunded_usd_cents ?? 0) >= order.amount_usd_cents
+  ) {
+    const nowIso = new Date().toISOString();
+    const { data: refunded, error: refundError } = await supabase
+      .from('orders')
+      .update({
+        status: 'refunded',
+        paid_at: nowIso,
+        refunded_at: nowIso,
+        polar_order_id: polarOrder.id,
+      })
+      .eq('id', order.id)
+      .eq('status', 'pending_payment')
+      .select('id')
+      .maybeSingle();
+
+    if (refundError) {
+      logError('Polar webhook: pre-refunded update failed', {
+        code: refundError.code,
+      });
+      return { status: 'error', reason: 'refund update failed' };
+    }
+
+    if (!refunded) {
+      return { status: 'ok', action: 'duplicate' };
+    }
+
+    const revoked = await revokeOrderDownloadLinks(supabase, order.id);
+
+    if (!revoked.ok) {
+      return { status: 'error', reason: 'refund link revoke failed' };
+    }
+
+    await insertAuditEntry(supabase, {
+      action: 'polar_refund_confirmed',
+      orderId: order.id,
+      metadata: {
+        polar_order_id: polarOrder.id,
+        refund_amount_usd_cents: order.refunded_usd_cents,
+        refund_before_paid: true,
+      },
+    });
+    await recordWebhookEvent(supabase, {
+      webhookId: args.webhookId,
+      eventType: type,
+      polarOrderId: polarOrder.id,
+      orderId: order.id,
+    });
+    return { status: 'ok', action: 'refunded' };
+  }
 
   // Pending orders expire after 7 days. A payment that arrives after
   // the deadline is real money taken for a stale order: do not mark

@@ -14,7 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { formatDate } from '@/features/ebooks/format';
+import { formatDate, formatPkr, formatUsdCents } from '@/features/ebooks/format';
 import { isEbookPreorder } from '@/features/ebooks/price';
 import { formatOrderAmount } from '@/features/orders/format';
 import { LinkStatusBadge } from '@/features/downloads/components/link-status-badge';
@@ -22,6 +22,7 @@ import { PdfStatusBadge } from '@/features/downloads/components/pdf-status-badge
 import { ReissueDownloadButton } from '@/features/downloads/components/reissue-download-button';
 import { ManualPaymentReview } from '@/features/orders/components/manual-payment-review';
 import { ResendReceiptButton } from '@/features/orders/components/resend-receipt-button';
+import { ManualRefundButton } from '@/features/orders/components/manual-refund-button';
 import { OrderStatusBadge } from '@/features/orders/components/order-status-badge';
 import { getAdminOrderDetail } from '@/backend/orders/queries';
 import type {
@@ -231,6 +232,23 @@ export default async function AdminOrderDetailPage({
             {order.status === 'paid' ? (
               <ResendReceiptButton orderId={order.id} />
             ) : null}
+            {order.status === 'paid' && order.refunded_usd_cents > 0 ? (
+              <p className="text-sm text-destructive">
+                Partially refunded via Polar:{' '}
+                {formatUsdCents(order.refunded_usd_cents)} so far. The buyer
+                keeps download access until the refund covers the full
+                price.
+              </p>
+            ) : null}
+            {order.status === 'paid' && !order.polar_order_id ? (
+              <ManualRefundButton orderId={order.id} />
+            ) : null}
+            {order.status === 'paid' && order.polar_order_id ? (
+              <p className="text-xs text-muted-foreground">
+                Paid by card through Polar. Refund from the Polar dashboard;
+                this order updates automatically.
+              </p>
+            ) : null}
             <Button
               variant="outline"
               size="sm"
@@ -338,6 +356,45 @@ export default async function AdminOrderDetailPage({
                       {payment.note}
                     </p>
                   )}
+
+                  <dl className="grid grid-cols-2 gap-3 rounded-lg bg-muted/50 p-3 text-sm">
+                    <div>
+                      <dt className="text-xs text-muted-foreground">
+                        Expected amount
+                      </dt>
+                      <dd className="font-semibold">
+                        {order.amount_pkr !== null
+                          ? formatPkr(order.amount_pkr)
+                          : formatOrderAmount(order)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">
+                        Buyer says they sent
+                      </dt>
+                      <dd
+                        className={
+                          payment.stated_amount_pkr !== null &&
+                          order.amount_pkr !== null &&
+                          payment.stated_amount_pkr !== order.amount_pkr
+                            ? 'font-semibold text-destructive'
+                            : 'font-semibold'
+                        }
+                      >
+                        {payment.stated_amount_pkr !== null
+                          ? formatPkr(payment.stated_amount_pkr)
+                          : 'Not provided'}
+                      </dd>
+                    </div>
+                    {payment.stated_amount_pkr !== null &&
+                    order.amount_pkr !== null &&
+                    payment.stated_amount_pkr !== order.amount_pkr ? (
+                      <p className="col-span-2 text-xs font-medium text-destructive">
+                        Amounts do not match. Verify carefully in your wallet
+                        or bank statement before approving.
+                      </p>
+                    ) : null}
+                  </dl>
 
                   {payment.screenshotUrl ? (
                     <div className="space-y-2">

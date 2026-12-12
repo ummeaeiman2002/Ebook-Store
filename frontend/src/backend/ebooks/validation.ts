@@ -51,7 +51,7 @@ export const ebookInputSchema = z.object({
     .min(1, "Enter a price in PKR.")
     .regex(/^\d+$/, "Use whole rupees only.")
     .transform((value) => Number(value))
-    .pipe(z.number().int().min(0, "Price cannot be negative.").max(1_000_000)),
+    .pipe(z.number().int().min(1, "Price must be at least Rs 1.").max(1_000_000)),
   price_usd: z
     .string()
     .trim()
@@ -102,7 +102,7 @@ export const ebookInputSchema = z.object({
         .string()
         .regex(/^\d+$/, "Use whole rupees only.")
         .transform((value) => Number(value))
-        .pipe(z.number().int().min(0).max(1_000_000))
+        .pipe(z.number().int().min(1, "Pre-order price must be at least Rs 1.").max(1_000_000))
         .nullable(),
     ),
   preorder_price_usd: z

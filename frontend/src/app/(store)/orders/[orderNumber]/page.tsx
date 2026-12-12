@@ -15,6 +15,10 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { getOrderByNumber, getOrderItems } from '@/backend/orders/queries';
+import {
+  isPendingOrderExpired,
+  pendingPaymentDeadline,
+} from '@/backend/orders/expiry';
 import { getClientKey } from '@/backend/http/client-ip';
 import { rateLimit } from '@/backend/rate-limit/memory';
 import { getManualPaymentConfig, getPolarConfig } from '@/backend/config/env';
@@ -173,6 +177,10 @@ export default async function OrderPage({ params }: OrderPageProps) {
     }),
   );
   const productName = bundle?.name ?? ebook?.title ?? 'Ebook';
+  const paymentDeadline = pendingPaymentDeadline(order.created_at);
+  const paymentExpired =
+    order.status === 'pending_payment' &&
+    isPendingOrderExpired(order.created_at);
 
   return (
     <main id="main-content" className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6">
@@ -180,6 +188,13 @@ export default async function OrderPage({ params }: OrderPageProps) {
         <div className="space-y-2">
           <h1 className="text-3xl font-semibold tracking-tight">Order {order.order_number}</h1>
           <p className="text-sm text-muted-foreground">Created {new Date(order.created_at).toLocaleString()}</p>
+          {order.status === 'pending_payment' && (
+            <p className="text-sm text-muted-foreground">
+              {paymentExpired
+                ? 'This order has expired because it was not paid within 7 days. Please place a new order. If you already sent a payment, contact the store owner with your transaction ID.'
+                : `Please pay by ${paymentDeadline.toLocaleString()} (within 7 days of ordering). After that this order expires and you will need to place a new one.`}
+            </p>
+          )}
         </div>
 
         <Alert>
@@ -203,7 +218,12 @@ export default async function OrderPage({ params }: OrderPageProps) {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              {orderCurrency === 'USD' ? (
+              {paymentExpired ? (
+                <p className="text-sm text-muted-foreground">
+                  Payment for this order is closed. Place a new order from
+                  the catalog to buy this ebook at the current price.
+                </p>
+              ) : orderCurrency === 'USD' ? (
                 <PolarPaymentPanel
                   orderNumber={order.order_number}
                   amount={charge?.amount ?? 0}

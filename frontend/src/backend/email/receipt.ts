@@ -80,7 +80,14 @@ export function buildReceiptEmail(data: ReceiptData): ReceiptEmail {
     ...(data.bundleName
       ? ['Included ebooks:', ...itemLines.map((line) => `  - ${line}`)]
       : []),
-    `Amount paid: ${amountText}`,
+    data.currency === 'USD'
+      ? `Ebook price: ${amountText}`
+      : `Amount paid: ${amountText}`,
+    ...(data.currency === 'USD'
+      ? [
+          'Tax, if applicable, is calculated and handled by Polar (our payment provider) at checkout; the amount above is the ebook price.',
+        ]
+      : []),
     `Date: ${paidDateText}`,
     ...(preorders.length > 0 && !data.bundleName
       ? [
@@ -135,9 +142,14 @@ export function buildReceiptEmail(data: ReceiptData): ReceiptEmail {
                   <td style="padding:6px 0;text-align:right;font-weight:bold;">${escapeHtml(productName)}</td>
                 </tr>
                 <tr>
-                  <td style="padding:6px 0;color:${MUTED};">Amount paid</td>
+                  <td style="padding:6px 0;color:${MUTED};">${data.currency === 'USD' ? 'Ebook price' : 'Amount paid'}</td>
                   <td style="padding:6px 0;text-align:right;font-weight:bold;">${escapeHtml(amountText)}</td>
                 </tr>
+                ${
+                  data.currency === 'USD'
+                    ? `<tr><td colspan="2" style="padding:6px 0;font-size:13px;color:${MUTED};">Tax, if applicable, is calculated and handled by Polar (our payment provider) at checkout; the amount above is the ebook price.</td></tr>`
+                    : ''
+                }
                 <tr>
                   <td style="padding:6px 0;color:${MUTED};">Date</td>
                   <td style="padding:6px 0;text-align:right;">${escapeHtml(paidDateText)}</td>

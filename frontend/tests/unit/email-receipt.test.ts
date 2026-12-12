@@ -82,6 +82,7 @@ function paidOrder(overrides: Row = {}): Row {
     is_preorder: false,
     release_at_snapshot: null,
     receipt_sent_at: null,
+    buyer_name_snapshot: null,
     buyer: { name: 'Fatima <script>', email: 'fatima@example.com' },
     ebook: { title: 'Haraa Junoon', release_at: null },
     bundle: null,
@@ -137,7 +138,9 @@ describe('buildReceiptEmail', () => {
     expect(email.html).toContain('&lt;img');
     expect(email.html).not.toContain('<b>One</b>');
     expect(email.text).toContain('pre-order, unlocks on');
-    expect(email.text).toContain('$5.99');
+    expect(email.text).toContain('Ebook price: $5.99');
+    expect(email.text).toContain('handled by Polar');
+    expect(email.html).toContain('handled by Polar');
   });
 });
 
@@ -237,4 +240,42 @@ describe('sendOrderReceipt', () => {
     expect(result).toEqual({ status: 'not-paid' });
     expect(fetchFn).not.toHaveBeenCalled();
   });
+  it('sends a Resend Idempotency-Key and greets the snapshot name', async () => {
+    const supabase = fakeSupabase(
+      paidOrder({ buyer_name_snapshot: 'Snapshot Name' }),
+    );
+    const fetchFn = vi.fn(async () => new Response('{}', { status: 200 }));
+
+    const result = await sendOrderReceipt(supabase, 'order-1', {
+      config,
+      appUrl: 'https://store.example.com',
+      fetchFn: fetchFn as never,
+    });
+
+    expect(result).toEqual({ status: 'sent' });
+    const calls = fetchFn.mock.calls as unknown as unknown[][];
+    const init = calls[0][1] as RequestInit;
+    const headers = init.headers as Record<string, string>;
+    expect(headers['Idempotency-Key']).toBe('order-receipt-order-1');
+    const body = JSON.parse(init.body as string);
+    expect(body.text).toContain('Assalam-o-Alaikum Snapshot Name,');
+  });
+
+  it('force resend within a minute is refused as a double-click', async () => {
+    const supabase = fakeSupabase(
+      paidOrder({ receipt_sent_at: new Date().toISOString() }),
+    );
+    const fetchFn = vi.fn(async () => new Response('{}', { status: 200 }));
+
+    const result = await sendOrderReceipt(supabase, 'order-1', {
+      config,
+      appUrl: 'https://store.example.com',
+      fetchFn: fetchFn as never,
+      force: true,
+    });
+
+    expect(result).toEqual({ status: 'already-sent' });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
 });
