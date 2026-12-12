@@ -21,6 +21,7 @@ import { LinkStatusBadge } from '@/features/downloads/components/link-status-bad
 import { PdfStatusBadge } from '@/features/downloads/components/pdf-status-badge';
 import { ReissueDownloadButton } from '@/features/downloads/components/reissue-download-button';
 import { ManualPaymentReview } from '@/features/orders/components/manual-payment-review';
+import { ResendReceiptButton } from '@/features/orders/components/resend-receipt-button';
 import { OrderStatusBadge } from '@/features/orders/components/order-status-badge';
 import { getAdminOrderDetail } from '@/backend/orders/queries';
 import type {
@@ -217,6 +218,19 @@ export default async function AdminOrderDetailPage({
               <span className="text-muted-foreground">Last updated</span>
               <span>{formatDateTime(order.updated_at)}</span>
             </div>
+            <div className="flex items-start justify-between gap-3">
+              <span className="text-muted-foreground">Email receipt</span>
+              <span className="text-right font-medium">
+                {order.receipt_sent_at
+                  ? `Sent ${formatDateTime(order.receipt_sent_at)}`
+                  : order.status === 'paid'
+                    ? 'Not sent yet'
+                    : 'Sent after payment'}
+              </span>
+            </div>
+            {order.status === 'paid' ? (
+              <ResendReceiptButton orderId={order.id} />
+            ) : null}
             <Button
               variant="outline"
               size="sm"

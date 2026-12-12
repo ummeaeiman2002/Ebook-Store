@@ -69,6 +69,29 @@ export function getConfiguredAppOrigin(): string | null {
   }
 }
 
+export type EmailConfig = {
+  resendApiKey: string;
+  from: string;
+};
+
+/**
+ * Order email receipts via Resend. Both values are server-only; the
+ * API key must never reach the browser. When either is unset the
+ * store simply skips receipt emails (payments are never blocked).
+ * EMAIL_FROM should be a sender on a domain verified in Resend,
+ * for example "Huma Qureshi Ebooks <receipts@humaqureshinovels.com>".
+ */
+export function getEmailConfig(): EmailConfig | null {
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.EMAIL_FROM?.trim();
+
+  if (!resendApiKey || !from) {
+    return null;
+  }
+
+  return { resendApiKey, from };
+}
+
 export type PolarConfig = {
   accessToken: string;
   webhookSecret: string;

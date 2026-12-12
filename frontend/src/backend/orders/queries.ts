@@ -528,6 +528,8 @@ export type AdminOrderDetail = {
     is_preorder: boolean;
     release_at_snapshot: string | null;
     status: OrderStatus;
+    paid_at: string | null;
+    receipt_sent_at: string | null;
     created_at: string;
     updated_at: string;
     buyer: {
@@ -573,7 +575,7 @@ export async function getAdminOrderDetail(
   const { data: order, error: orderError } = await supabase
     .from('orders')
     .select(
-      'id,order_number,ebook_id,bundle_id,buyer_id,amount_pkr,amount_usd_cents,currency,is_preorder,release_at_snapshot,status,created_at,updated_at,buyer:buyers(id,name,email,mobile,created_at),ebook:ebooks(id,title,slug,release_at),bundle:bundles(id,name,slug)',
+      'id,order_number,ebook_id,bundle_id,buyer_id,amount_pkr,amount_usd_cents,currency,is_preorder,release_at_snapshot,status,paid_at,receipt_sent_at,created_at,updated_at,buyer:buyers(id,name,email,mobile,created_at),ebook:ebooks(id,title,slug,release_at),bundle:bundles(id,name,slug)',
     )
     .eq('id', orderId)
     .maybeSingle();

@@ -6,6 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 
 import { recordDiscountUse } from '@/backend/discounts/service';
+import { sendOrderReceipt } from '@/backend/email/service';
 import { revokeOrderDownloadLinks } from '@/backend/downloads/service';
 import { logError, logWarn } from '@/backend/lib/logger';
 import type { OrderStatus } from '@/types/domain';
@@ -565,6 +566,10 @@ export async function processPolarWebhook(
   // Count the discount use only on the paid transition (this branch
   // runs once thanks to the conditional update above).
   await recordDiscountUse(supabase, order.id);
+
+  // Email the buyer their receipt (order number + store links, never
+  // a download link). Idempotent and never blocks the payment flow.
+  await sendOrderReceipt(supabase, order.id);
 
   const { error: auditError } = await supabase
     .from('admin_audit_logs')

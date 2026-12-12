@@ -3,6 +3,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { recordDiscountUse } from '@/backend/discounts/service';
+import { sendOrderReceipt } from '@/backend/email/service';
 import { logError } from '@/backend/lib/logger';
 import type { ManualPaymentMethodId, ManualPaymentStatus } from '@/types/domain';
 
@@ -136,6 +137,10 @@ export async function approveManualPayment(
 
     // Count the discount use only on the paid transition.
     await recordDiscountUse(supabase, order.id);
+
+    // Email the buyer their receipt (order number + store links,
+    // never a download link). Idempotent, never blocks approval.
+    await sendOrderReceipt(supabase, order.id);
   } else if (order.status !== 'paid') {
     return { status: 'order-not-payable' };
   }
