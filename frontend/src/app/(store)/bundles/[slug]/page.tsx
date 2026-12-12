@@ -20,6 +20,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { SecurePaymentNote } from "@/components/checkout/secure-payment-note";
 import { EbookCover } from "@/features/ebooks/components/ebook-cover";
 import { ReleaseCountdown } from "@/features/ebooks/components/release-countdown";
 import { formatStorePrice } from "@/features/ebooks/format";
@@ -270,6 +271,8 @@ export default async function BundleDetailPage({
               >
                 Continue to checkout
               </Button>
+
+              <SecurePaymentNote currency={price.currency} />
 
               <ul className="space-y-2 text-xs text-muted-foreground">
                 <li className="flex items-start gap-2">

@@ -13,6 +13,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { CheckoutForm } from '@/components/checkout/checkout-form';
+import { SecurePaymentNote } from '@/components/checkout/secure-payment-note';
 import { EbookCover } from '@/features/ebooks/components/ebook-cover';
 import { formatStorePrice } from '@/features/ebooks/format';
 import { formatReleaseDate, resolveEbookPrice } from '@/features/ebooks/price';
@@ -166,6 +167,7 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
                 ? 'After creating your order, you will pay securely by card. Your personalized download unlocks as soon as the payment is confirmed.'
                 : 'After creating your order, you will get bank transfer / JazzCash / Easypaisa instructions. Send the payment from your app, upload the screenshot, and the store owner will verify it before your download unlocks.'}
             </p>
+            <SecurePaymentNote currency={price.currency} />
           </CardContent>
         </Card>
       </div>

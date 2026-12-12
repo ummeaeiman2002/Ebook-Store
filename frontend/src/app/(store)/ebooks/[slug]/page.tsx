@@ -19,6 +19,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { SecurePaymentNote } from "@/components/checkout/secure-payment-note";
 import { EbookCover } from "@/features/ebooks/components/ebook-cover";
 import { ReleaseCountdown } from "@/features/ebooks/components/release-countdown";
 import { formatStorePrice } from "@/features/ebooks/format";
@@ -213,6 +214,8 @@ export default async function EbookDetailPage({
               >
                 {price.isPreorder ? "Pre-Order Now" : "Continue to checkout"}
               </Button>
+
+              <SecurePaymentNote currency={price.currency} />
 
               {ebook.sample_available ? (
                 <Button

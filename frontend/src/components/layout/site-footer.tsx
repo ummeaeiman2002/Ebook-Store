@@ -6,8 +6,10 @@ import { Separator } from "@/components/ui/separator";
 
 const links = [
   { href: "/ebooks", label: "Ebooks" },
-  { href: "/privacy", label: "Privacy" },
-  { href: "/terms", label: "Terms" },
+  { href: "/terms", label: "Terms of Service" },
+  { href: "/privacy", label: "Privacy Policy" },
+  { href: "/refund-policy", label: "Refund Policy" },
+  { href: "/contact", label: "Contact" },
   { href: "https://humaqureshinovels.com", label: "Read on the website" },
 ];
 
