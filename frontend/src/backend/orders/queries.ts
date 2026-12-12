@@ -45,6 +45,11 @@ export type PublicOrder = {
   amount_before_discount_usd_cents: number | null;
   discount_amount_pkr: number | null;
   discount_amount_usd_cents: number | null;
+  /** Latest preset admin message for the buyer, if any. */
+  admin_message: string | null;
+  admin_message_at: string | null;
+  /** Cancelled order whose money the owner still has to return. */
+  refund_pending: boolean;
 };
 
 export type PublicOrderEbook = {
@@ -133,6 +138,9 @@ type PublicOrderRow = {
   bundle_id: string | null;
   bundle_name: string | null;
   bundle_slug: string | null;
+  order_admin_message: string | null;
+  order_admin_message_at: string | null;
+  order_refund_pending: boolean | null;
 };
 
 function parseManualPaymentStatus(
@@ -212,6 +220,9 @@ export const getOrderByNumber = cache(
           row.order_amount_before_discount_usd_cents,
         discount_amount_pkr: row.order_discount_amount_pkr,
         discount_amount_usd_cents: row.order_discount_amount_usd_cents,
+        admin_message: row.order_admin_message,
+        admin_message_at: row.order_admin_message_at,
+        refund_pending: row.order_refund_pending ?? false,
       },
       ebook:
         row.ebook_id && row.ebook_title && row.ebook_slug
@@ -531,6 +542,9 @@ export type AdminOrderDetail = {
     status: OrderStatus;
     paid_at: string | null;
     receipt_sent_at: string | null;
+    admin_message: string | null;
+    admin_message_at: string | null;
+    refund_pending: boolean;
     polar_order_id: string | null;
     refunded_usd_cents: number;
     created_at: string;
@@ -578,7 +592,7 @@ export async function getAdminOrderDetail(
   const { data: order, error: orderError } = await supabase
     .from('orders')
     .select(
-      'id,order_number,ebook_id,bundle_id,buyer_id,amount_pkr,amount_usd_cents,currency,checkout_country,is_preorder,release_at_snapshot,status,paid_at,receipt_sent_at,polar_order_id,refunded_usd_cents,created_at,updated_at,buyer:buyers(id,name,email,mobile,created_at),ebook:ebooks(id,title,slug,release_at),bundle:bundles(id,name,slug)',
+      'id,order_number,ebook_id,bundle_id,buyer_id,amount_pkr,amount_usd_cents,currency,checkout_country,is_preorder,release_at_snapshot,status,paid_at,receipt_sent_at,admin_message,admin_message_at,refund_pending,polar_order_id,refunded_usd_cents,created_at,updated_at,buyer:buyers(id,name,email,mobile,created_at),ebook:ebooks(id,title,slug,release_at),bundle:bundles(id,name,slug)',
     )
     .eq('id', orderId)
     .maybeSingle();

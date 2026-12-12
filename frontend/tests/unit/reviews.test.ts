@@ -39,6 +39,9 @@ function paidLookup(
       amount_before_discount_usd_cents: null,
       discount_amount_pkr: null,
       discount_amount_usd_cents: null,
+      admin_message: null,
+      admin_message_at: null,
+      refund_pending: false,
     },
     ebook: {
       id: overrides.ebookId ?? 'ebook-1',

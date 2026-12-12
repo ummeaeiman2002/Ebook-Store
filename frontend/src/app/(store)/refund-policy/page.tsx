@@ -33,6 +33,14 @@ const sections = [
     ],
   },
   {
+    title: "Wrong amount payments",
+    body: [
+      "Each order must be paid with the exact amount and currency shown on the order page, using the payment method shown for your country. Payments sent in a different currency, for a different amount, or through someone else in another country cannot be accepted for that order.",
+      "An order paid with the wrong amount may be cancelled and the ebook will not be issued. The amount sent will be returned to the same account or wallet it was paid from, minus any bank fees. Please allow a few working days for the return.",
+      "If you still want the ebook, place a new order and send the correct amount. Repeated wrong-amount payments may be blocked.",
+    ],
+  },
+  {
     title: "How to request a refund",
     body: [
       "Email humaqureshinovels@gmail.com with your order number and a short description of the problem. Your order number is in your email receipt and on your order page.",

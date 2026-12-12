@@ -80,6 +80,15 @@ function getStatusInfo(status: string) {
     };
   }
 
+  if (status === 'cancelled') {
+    return {
+      icon: AlertCircle,
+      label: 'Cancelled',
+      description:
+        'This order was cancelled and the ebook was not issued. Please read the message from the store below.',
+    };
+  }
+
   if (status === 'refunded') {
     return {
       icon: AlertCircle,
@@ -221,6 +230,16 @@ export default async function OrderPage({ params }: OrderPageProps) {
           <AlertTitle>{statusInfo.label}</AlertTitle>
           <AlertDescription>{statusInfo.description}</AlertDescription>
         </Alert>
+
+        {order.admin_message && (
+          <Alert>
+            <AlertCircle aria-hidden="true" />
+            <AlertTitle>Message from the store</AlertTitle>
+            <AlertDescription>
+              <span className="whitespace-pre-line">{order.admin_message}</span>
+            </AlertDescription>
+          </Alert>
+        )}
 
         {order.status === 'pending_payment' && (
           <Card>

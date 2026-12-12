@@ -21,6 +21,8 @@ import { LinkStatusBadge } from '@/features/downloads/components/link-status-bad
 import { PdfStatusBadge } from '@/features/downloads/components/pdf-status-badge';
 import { ReissueDownloadButton } from '@/features/downloads/components/reissue-download-button';
 import { ManualPaymentReview } from '@/features/orders/components/manual-payment-review';
+import { AdminMessageTemplates } from '@/features/orders/components/admin-message-templates';
+import { getEmailConfig } from '@/backend/config/env';
 import { ResendReceiptButton } from '@/features/orders/components/resend-receipt-button';
 import { ManualRefundButton } from '@/features/orders/components/manual-refund-button';
 import { OrderStatusBadge } from '@/features/orders/components/order-status-badge';
@@ -243,6 +245,13 @@ export default async function AdminOrderDetailPage({
                     : 'Sent after payment'}
               </span>
             </div>
+            {order.refund_pending ? (
+              <p className="rounded-lg border border-destructive/50 bg-destructive/5 p-3 text-sm font-medium text-destructive">
+                Refund pending: is cancelled order ke paisay buyer ko
+                wapis karne hain (bank fees kat kar). Wapis karke apne
+                record mein note kar lein.
+              </p>
+            ) : null}
             {order.status === 'paid' ? (
               <ResendReceiptButton orderId={order.id} />
             ) : null}
@@ -522,6 +531,43 @@ export default async function AdminOrderDetailPage({
               })}
             </ul>
           )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Buyer ko message (1 click)</CardTitle>
+          <CardDescription>
+            Fraud ya mismatch par tayyar message email karein, WhatsApp
+            ke liye copy karein, ya order reject/cancel karein. Kuch
+            likhna nahi parega.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <AdminMessageTemplates
+            orderId={order.id}
+            fields={{
+              orderNumber: order.order_number,
+              amount:
+                order.currency === 'USD'
+                  ? ((order.amount_usd_cents ?? 0) / 100).toFixed(2)
+                  : String(order.amount_pkr ?? 0),
+              currency: order.currency === 'USD' ? 'USD' : 'PKR',
+              ebook:
+                order.bundle?.name ?? order.ebook?.title ?? 'your ebook',
+            }}
+            canReject={order.status === 'pending_payment'}
+            emailConfigured={getEmailConfig() !== null}
+          />
+          {order.admin_message ? (
+            <p className="mt-3 text-xs text-muted-foreground">
+              Aakhri message buyer ke order page par laga hai
+              {order.admin_message_at
+                ? ` (${formatDateTime(order.admin_message_at)})`
+                : ''}
+              .
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 
