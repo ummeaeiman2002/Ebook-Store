@@ -3,9 +3,28 @@ import 'server-only';
 import { cache } from 'react';
 
 import { logError } from '@/backend/lib/logger';
-import { createSupabaseServerClient } from '@/backend/supabase/server';
+import { createClient } from '@supabase/supabase-js';
+
+import { getSupabasePublicConfig } from '@/lib/env';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
 import type { PublishedBundle, PublishedBundleItem } from '@/types/domain';
+
+/**
+ * Plain anon client (no cookies): the published_* views are the
+ * public catalog projection granted to anon, and cookie-free reads
+ * let the sitemap be cached instead of regenerated per crawl.
+ */
+function createPublicClient() {
+  const config = getSupabasePublicConfig();
+
+  if (!config) {
+    return null;
+  }
+
+  return createClient(config.url, config.anonKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+}
 
 const PUBLISHED_BUNDLE_FIELDS =
   'id,name,slug,description,price_pkr,price_usd_cents,cover_path,created_at,updated_at';
@@ -37,7 +56,7 @@ async function loadItems(
     return byBundle;
   }
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = createPublicClient();
 
   if (!supabase) {
     return byBundle;
@@ -127,7 +146,7 @@ function withCompleteness(
 export async function getPublishedBundles(
   limit: number = CATALOG_BUNDLE_LIMIT,
 ): Promise<PublishedBundleWithItems[]> {
-  const supabase = await createSupabaseServerClient();
+  const supabase = createPublicClient();
 
   if (!supabase) {
     return [];
@@ -160,7 +179,7 @@ export async function getPublishedBundles(
 
 export const getPublishedBundleBySlug = cache(
   async (slug: string): Promise<PublishedBundleWithItems | null> => {
-    const supabase = await createSupabaseServerClient();
+    const supabase = createPublicClient();
 
     if (!supabase) {
       return null;
@@ -193,7 +212,7 @@ export const getPublishedBundleBySlug = cache(
 
 export const getPublishedBundleById = cache(
   async (bundleId: string): Promise<PublishedBundleWithItems | null> => {
-    const supabase = await createSupabaseServerClient();
+    const supabase = createPublicClient();
 
     if (!supabase) {
       return null;

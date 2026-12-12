@@ -67,6 +67,35 @@ private download links are in scope.
   verification needs a Polar sandbox account and a configured Supabase
   project.
 
+Feature status (all implemented; live verification against the real
+Supabase/Polar/Resend accounts is still required before launch):
+
+- Bundles: admin-managed multi-ebook bundles at one price below the sum
+  of the parts (migration `0019`); buyers unlock each ebook separately.
+  A bundle with an archived/unpublished ebook is hidden from the
+  catalog and shown as unavailable on its page/checkout, matching
+  order-creation rejection.
+- Email receipts: order receipt emails via Resend after payment
+  confirmation (migration `0020`), with an admin resend action; the
+  download link itself is never emailed. See "Email receipts (Resend)".
+- Buyer library: magic-link sign-in at `/library`; buyers see their
+  paid orders and unlock/re-download personalized copies there.
+- Pre-orders: future release date + optional preorder prices
+  (migration `0014`); paid pre-orders unlock on the release date.
+- Discount codes: admin-managed percent-off codes with optional
+  expiry/max uses/per-ebook scope (migration `0015`); a use is counted
+  only on a paid order, and pending orders reserve against max uses.
+- Reviews: verified-buyer reviews (order number + checkout email)
+  shown after admin approval (migrations `0016`, `0017`).
+- Free samples: watermarked opening pages per ebook, admin-set page
+  count (migration `0018`), served from the ebook page.
+- Manual refunds: admin can record a manual (bank/JazzCash) refund on
+  a paid PKR order; Polar refunds reconcile cumulatively from webhook
+  events. Refunded orders lose download access.
+- Money hardening (migration `0021`): cumulative partial refunds,
+  discount reservation, buyer-stated manual amount, product
+  availability re-checks at payment time.
+
 Deployment note: geo and client-IP headers are trusted only as set by
 the hosting edge (Vercel/Cloudflare). Deploy behind the platform edge
 only; never expose the origin server directly, or the Pakistan-IP gate
@@ -135,6 +164,13 @@ be exposed with a `NEXT_PUBLIC_` prefix.
    - `supabase/migrations/0019_bundles.sql`
    - `supabase/migrations/0020_email_receipts.sql`
    - `supabase/migrations/0021_money_hardening.sql`
+
+   Deploy order matters: apply migration `0021` BEFORE deploying the
+   matching code — the app reads/writes its new columns and calls its
+   RPCs, so code-first would break checkout/refunds. The same rule
+   applies to any future migration a release notes as required.
+   `TRUSTED_EDGE` must also be set in production (see "Deployment
+   notes"); without it Pakistan buyers lose PKR/JazzCash checkout.
 4. Create an admin user in Supabase Dashboard > Authentication > Users >
    Add user. Enter the admin email and a strong password, and enable
    Auto Confirm so the account can sign in immediately. Then copy the
@@ -147,13 +183,65 @@ be exposed with a `NEXT_PUBLIC_` prefix.
    ```
 
 6. Sign in at `/admin/login`. No admin account is created automatically.
+   Configure Supabase Auth URLs (Dashboard > Authentication > URL
+   Configuration) or buyer magic links (My Library) will point at the
+   wrong origin:
+   - Site URL: `https://store.humaqureshinovels.com`
+   - Redirect URLs: `https://store.humaqureshinovels.com/auth/callback**`
+     and, for local development only,
+     `http://localhost:3000/auth/callback**`
+   `NEXT_PUBLIC_APP_URL` must match the Site URL exactly
+   (`https://store.humaqureshinovels.com` in production, no trailing
+   slash, no `www`): magic links, the Polar return URL, receipt
+   links, canonical/OG URLs, the sitemap and robots.txt are all built
+   from it.
 7. Uploads use short-lived signed URLs from `/api/admin/uploads/sign`; files go
    directly from the browser to the `covers` and `ebooks` buckets. Original
    PDFs stay private.
 
+Storage buckets (created by migrations `0002` and `0010`; verify them
+in Dashboard > Storage after applying migrations, and never flip a
+private bucket to public):
+
+| Bucket | Access | Contents |
+| --- | --- | --- |
+| `covers` | public | Ebook/bundle cover images (JPG/PNG/WebP, 5 MB) |
+| `ebooks` | private | Original source PDFs + cached free samples |
+| `purchases` | private | Personalized watermarked buyer PDFs |
+| `payment-proofs` | private | Buyer payment screenshots (JPG/PNG/WebP, 5 MB) |
+
+Only `covers` is publicly readable. Everything else is served through
+the app (signed URLs / streamed responses) after server-side checks.
+
 Migration `0004_public_order_lookup.sql` also adds a unique partial index that
 allows only one unrevoked download link per purchase. Apply it before using
 reissue in production.
+
+## Publishing your first ebook (owner walkthrough)
+
+1. Sign in at `/admin/login` and open **Ebooks > New ebook**.
+2. Fill in the title, slug (the URL part, e.g. `haraa-junoon`), and a
+   description readers will see on the ebook page.
+3. Set **Price (PKR)**. Set **Price (USD, optional)** too if
+   international buyers should be able to buy it by card; leave USD
+   empty for a Pakistan-only (PKR) ebook — non-PK visitors then see
+   it as unavailable instead of a checkout that would fail.
+4. Upload the cover image (JPG/PNG/WebP) and the ebook PDF. The PDF
+   goes to private storage and is never publicly linked; buyers only
+   ever receive their personalized watermarked copy.
+5. Optionally enable **Offer a free sample** and set the sample page
+   count (opening pages, watermarked as a free sample).
+6. For a pre-order, set the release date and optional preorder
+   prices; buyers pay the preorder price and unlock on release day.
+   Leave the release date empty for a normal ebook.
+7. Set **Publication status** to Published and save. (Draft and
+   Archived ebooks never appear in the catalog; archiving an ebook
+   that is inside a published bundle makes that bundle unavailable
+   until the bundle is fixed.)
+8. Verify like a buyer: open `/ebooks`, open the ebook page, read the
+   free sample, and place a test order. For a bundle, repeat under
+   **Bundles > New bundle** (at least two published ebooks, bundle
+   price below the total of the parts in each currency set).
 
 ## Polar card payments (automatic)
 
@@ -171,9 +259,13 @@ Setup:
 2. Create an Organization Access Token with checkout and product write
    scopes; set it as `POLAR_ACCESS_TOKEN`.
 3. Add a webhook endpoint pointing at
-   `https://<your-domain>/api/payments/polar` with the `order.paid` and
-   `order.updated` events (Raw format); set its signing secret as
-   `POLAR_WEBHOOK_SECRET`.
+   `https://<your-domain>/api/payments/polar` (Raw format) subscribed
+   to ALL FOUR events — `order.paid`, `order.updated`,
+   `refund.created`, and `refund.updated` — and set its signing
+   secret as `POLAR_WEBHOOK_SECRET`. The refund events are required:
+   partial refunds are accumulated from `refund.created` /
+   `refund.updated`, so subscribing only to the order events would
+   understate refunds and overstate revenue.
 4. Set `POLAR_SERVER=sandbox` while testing, then `production` with the
    production token and secret when going live. Apply migration `0011`.
 
@@ -181,12 +273,35 @@ Polar products are created server-side on demand from each ebook's USD
 price. Polar prices are immutable, so changing an ebook's USD price
 creates a fresh Polar product on the next checkout.
 
-Keep the Polar organization/product tax behavior set to tax-EXCLUSIVE.
+Reminder: keep the Polar organization/product tax behavior set to
+tax-EXCLUSIVE (check it again whenever a Polar product is recreated).
 Reconciliation expects the webhook's paid subtotal to equal the order
 snapshot exactly; with tax-inclusive pricing the subtotal comes back
 lower and valid payments would be rejected. Confirm this in the sandbox
 test before going live. For this store the production webhook URL is
 `https://store.humaqureshinovels.com/api/payments/polar`.
+
+## Email receipts (Resend)
+
+After a payment is confirmed (Polar webhook or admin approval of a
+manual proof), the buyer is emailed an order receipt with the order
+number and a link back to the order page. The download link itself
+is never emailed. Receipts are best-effort: if email is not
+configured or sending fails, payment and delivery are unaffected,
+and the admin can resend a receipt from the order page.
+
+Setup:
+
+1. Create a free Resend account (https://resend.com).
+2. Add and verify your sending domain in Resend (Domains > Add
+   domain; add the DNS records Resend shows you). Receipts must come
+   from the verified domain or they will be rejected/spam-foldered.
+3. Create an API key in Resend and set it as `RESEND_API_KEY` in the
+   hosting environment settings only — never in chat, tickets, or
+   git. It is server-only; do not prefix it with `NEXT_PUBLIC_`.
+4. Set `EMAIL_FROM` to a sender on the verified domain, in the form
+   `Huma Qureshi Ebooks <receipts@humaqureshinovels.com>`.
+5. Leave both variables empty to disable receipt emails entirely.
 
 ## Pakistan-only manual payments
 
@@ -313,6 +428,39 @@ Server logs are JSON lines with level, timestamp, message, and context.
 Sensitive keys (tokens, secrets, signatures, passwords) are redacted. Set
 `LOG_LEVEL` to `debug`, `info`, `warn`, or `error` (default `info`).
 
+## Backups
+
+There is no in-app backup tool yet (one is planned for a later
+release; until then there are no `BACKUP_*` environment variables to
+set). Run this manual routine **weekly**, and always before applying
+a migration or making a risky production change:
+
+1. **Database export.** Supabase Dashboard > Database > Backups:
+   confirm scheduled backups are on for the project plan. In
+   addition, take your own export you control: Dashboard > SQL
+   Editor is not an export tool, so use the Supabase CLI
+   (`supabase db dump --db-url <connection-string> -f backup-YYYY-MM-DD.sql`)
+   or `pg_dump` with the connection string from Dashboard > Project
+   Settings > Database. Treat the dump as secret: it contains buyer
+   names, emails, mobile numbers, and order history.
+2. **Storage buckets.** Download the contents of all four buckets
+   (`ebooks`, `purchases`, `payment-proofs`, `covers`) from
+   Dashboard > Storage, or sync them with the Supabase CLI / S3
+   storage endpoint. The `ebooks` bucket (original PDFs) is the one
+   that cannot be regenerated; `purchases` can be regenerated from
+   the originals, and `payment-proofs` are your payment evidence.
+3. **Store copies outside Supabase.** Keep the dated database dump
+   and bucket downloads together in at least one place that is not
+   the Supabase project (for example an encrypted folder on your own
+   computer plus a cloud drive). A backup that only exists inside
+   the thing it backs up is not a backup.
+4. **Keep a few generations.** Retain at least the last 4 weekly
+   backups; delete older ones deliberately rather than letting them
+   pile up with buyer data in them.
+5. **Test restores occasionally.** A backup you have never restored
+   is a hope, not a backup: restore the dump into a scratch Supabase
+   project once in a while and check the tables and row counts.
+
 ## Scripts
 
 ```bash
@@ -367,15 +515,38 @@ the default load check because they require live data and consume storage.
 
 ## Deployment notes
 
-- Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
-  `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_APP_URL`, the
-  `MANUAL_PAYMENT_*` account variables, and the Polar variables
-  (`POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `POLAR_SERVER`) in the
-  hosting environment. `NEXT_PUBLIC_APP_URL` must be the public HTTPS
-  origin (`https://store.humaqureshinovels.com` in production); it is used
-  for absolute reissue URLs and metadata. Bank/wallet account details and
-  Polar secrets are server-only and are never exposed to the browser.
-  Never commit `.env.local` or paste secret values into chat/tickets.
+- Set the full environment in the hosting settings (`.env.example`
+  documents each variable; this is the complete deployment list):
+  - Supabase: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+    `SUPABASE_SERVICE_ROLE_KEY` (server-only).
+  - App origin: `NEXT_PUBLIC_APP_URL` — must be the exact public HTTPS
+    origin (`https://store.humaqureshinovels.com` in production, no
+    trailing slash). Magic links, the Polar return URL, receipt
+    links, canonical/OG URLs, sitemap and robots.txt are built from
+    it, and it must match the Supabase Auth Site URL.
+  - Edge trust: `TRUSTED_EDGE` (`vercel` or `cloudflare`) — required
+    in production, see below.
+  - Manual payments: `MANUAL_PAYMENT_ENABLED`,
+    `MANUAL_PAYMENT_ACCOUNT_NAME`, `MANUAL_PAYMENT_BANK_NAME`,
+    `MANUAL_PAYMENT_ACCOUNT_NUMBER`, `MANUAL_PAYMENT_IBAN`,
+    `MANUAL_PAYMENT_JAZZCASH_NUMBER`, `MANUAL_PAYMENT_EASYPAISA_NUMBER`,
+    `MANUAL_PAYMENT_INSTRUCTIONS`, `MANUAL_PAYMENT_WHATSAPP`
+    (the `MANUAL_PAYMENT_INTL_*` set is legacy/unused; leave it unset).
+  - Support: `WHATSAPP_SUPPORT_NUMBER` (optional; falls back to
+    `MANUAL_PAYMENT_WHATSAPP`).
+  - Polar: `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`,
+    `POLAR_SERVER` (`sandbox` or `production`).
+  - Email receipts: `RESEND_API_KEY`, `EMAIL_FROM` (see "Email
+    receipts (Resend)"; both empty disables receipts).
+  - Maintenance: `CRON_SECRET`, and optionally
+    `CLEANUP_DOWNLOAD_LINK_RETENTION_DAYS` /
+    `CLEANUP_WEBHOOK_EVENT_RETENTION_DAYS`.
+  - Logging: `LOG_LEVEL` (optional, default `info`).
+  - Backups: no variables yet — the in-app backup tool comes in a
+    later release; until then follow the manual "Backups" routine.
+  Bank/wallet account details and all secrets are server-only and are
+  never exposed to the browser. Never commit `.env.local` or paste
+  secret values into chat/tickets.
 - Apply migrations deliberately and back up important data before risky
   production changes. Migration `0021_money_hardening.sql` must be applied
   BEFORE deploying the matching code: the app reads/writes its new columns
