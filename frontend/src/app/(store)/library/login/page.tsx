@@ -49,7 +49,7 @@ export default async function LibraryLoginPage({
             </h1>
             <p className="text-sm text-muted-foreground">
               All your ebooks in one place. Sign in with a link sent to
-              your email — no password needed.
+              your email, no password needed.
             </p>
           </div>
         </div>
@@ -95,7 +95,7 @@ export default async function LibraryLoginPage({
 
         <p className="text-center text-xs text-muted-foreground">
           Bought as a guest? Your order page still works exactly as
-          before — the library is simply a faster way back to your
+          before, the library is simply a faster way back to your
           ebooks.
         </p>
       </div>

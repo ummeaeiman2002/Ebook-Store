@@ -75,7 +75,7 @@ export default async function AdminDiscountsPage() {
           <CardTitle>Your codes</CardTitle>
           <CardDescription>
             {loadFailed
-              ? 'Could not load discount codes. This is a database error, not an empty list — please refresh, and check the server logs if it continues.'
+              ? 'Could not load discount codes. This is a database error, not an empty list, please refresh, and check the server logs if it continues.'
               : codes.length === 0
                 ? 'No discount codes yet.'
                 : `${codes.length} code${codes.length === 1 ? '' : 's'}`}

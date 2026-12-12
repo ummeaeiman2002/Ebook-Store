@@ -394,7 +394,7 @@ export function OrderPaymentPanel({
 
         <Button type="submit" size="lg" className="w-full" disabled={pending}>
           <Wallet aria-hidden="true" />
-          {pending ? 'Submitting proof...' : 'I have paid — submit proof'}
+          {pending ? 'Submitting proof...' : 'I have paid, submit proof'}
         </Button>
 
         <p className="text-xs text-muted-foreground">

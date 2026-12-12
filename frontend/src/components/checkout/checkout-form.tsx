@@ -66,7 +66,7 @@ export function CheckoutForm({
             order page to see payment instructions and submit your transaction
             reference.
             {state.libraryLinkSent
-              ? ' We have also emailed you a library sign-in link — open it anytime to find all your ebooks in one place.'
+              ? ' We have also emailed you a library sign-in link, open it anytime to find all your ebooks in one place.'
               : ''}
           </AlertDescription>
         </Alert>
@@ -261,7 +261,7 @@ export function CheckoutForm({
           <p className="text-xs text-muted-foreground">
             Your library keeps all your ebooks in one place, so you can
             come back anytime to unlock them or get a fresh download
-            link — no password needed. You can also keep using your
+            link, no password needed. You can also keep using your
             order page as before.
           </p>
         </div>

@@ -143,7 +143,7 @@ export default async function AdminDashboardPage() {
       ) : (
         <p className="text-sm text-muted-foreground">
           Aakhri backup: {formatDate(lastBackup.createdAt)} (
-          {lastBackup.source === "cron" ? "daily automatic" : "manual"}) —{" "}
+          {lastBackup.source === "cron" ? "daily automatic" : "manual"}),{" "}
           <Link href="/admin/backup" className="underline">
             Backup page
           </Link>

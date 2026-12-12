@@ -69,7 +69,7 @@ function ItemStateText({ item }: { item: LibraryItem }) {
     case 'prebooked':
       return (
         <p className="text-sm text-muted-foreground">
-          Pre-booked — unlocks on{' '}
+          Pre-booked, unlocks on{' '}
           {item.releaseAt ? formatReleaseDate(item.releaseAt) : 'the release date'}.
         </p>
       );
@@ -237,7 +237,7 @@ export default async function LibraryPage() {
                 <p className="mx-auto max-w-md text-sm text-muted-foreground">
                   When you buy an ebook with this email address, it will
                   appear here. Bought with a different email? Sign out and
-                  sign in with your checkout email — or keep using your
+                  sign in with your checkout email, or keep using your
                   order page link, which still works exactly as before.
                 </p>
               </div>

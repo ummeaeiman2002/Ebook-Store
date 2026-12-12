@@ -49,7 +49,7 @@ export default async function AdminBundlesPage() {
           <CardTitle>Your bundles</CardTitle>
           <CardDescription>
             {bundlesResult.status === 'error'
-              ? 'Could not load bundles. This is a database error, not an empty list — please refresh, and check the server logs if it continues.'
+              ? 'Could not load bundles. This is a database error, not an empty list, please refresh, and check the server logs if it continues.'
               : bundles.length === 0
                 ? 'No bundles yet. Create your first bundle to offer readers a saving.'
                 : `${bundles.length} bundle${bundles.length === 1 ? '' : 's'}`}

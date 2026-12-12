@@ -46,7 +46,7 @@ export default async function AdminBackupPage() {
       {!passphrase ? (
         <Alert variant="destructive">
           <AlertTriangle aria-hidden="true" />
-          <AlertTitle>Backup abhi band hai — passphrase set nahi hai</AlertTitle>
+          <AlertTitle>Backup abhi band hai, passphrase set nahi hai</AlertTitle>
           <AlertDescription>
             <p>
               Download is liye disabled hai kyun ke{" "}
@@ -57,10 +57,10 @@ export default async function AdminBackupPage() {
             <p className="mt-2">
               Setup: hosting dashboard (Vercel/Cloudflare) &gt; Settings &gt;
               Environment Variables mein <code>BACKUP_PASSPHRASE</code> add
-              karein — ek lamba jumla jo sirf aap ko yaad ho, kam az kam 16
+              karein, ek lamba jumla jo sirf aap ko yaad ho, kam az kam 16
               characters. Passphrase sirf wahan likhein: chat mein kabhi
               nahi bhejna, database mein bhi nahi. Ek copy password manager
-              ya kagaz par mehfooz jagah rakhein — passphrase bhool gayin to
+              ya kagaz par mehfooz jagah rakhein, passphrase bhool gayin to
               backup kabhi nahi khulega. Phir site ko redeploy karein.
             </p>
           </AlertDescription>
@@ -103,7 +103,7 @@ export default async function AdminBackupPage() {
                 : "manual download"}
               , {formatSize(lastBackup.sizeBytes)}
               {lastBackup.filesIncluded === false
-                ? ", storage files size ki wajah se shamil nahi thay — sirf list (manifest) thi"
+                ? ", storage files size ki wajah se shamil nahi thay, sirf list (manifest) thi"
                 : ""}
               )
             </p>
@@ -120,7 +120,7 @@ export default async function AdminBackupPage() {
           </form>
           <p className="text-sm text-muted-foreground">
             Agar storage files kul 100 MB se zyada hon to file mein sirf un
-            ki list (manifest) aayegi, files nahi — aisi surat mein Supabase
+            ki list (manifest) aayegi, files nahi, aisi surat mein Supabase
             Dashboard &gt; Storage se buckets alag se download kar lein.
             Backup mein login passwords shamil nahi hote; restore ke baad
             admin account dobara banana parta hai (README mein steps hain).

@@ -75,7 +75,7 @@ export function MagicLinkForm() {
         />
         <p className="text-xs text-muted-foreground">
           Use the email address you used at checkout. We will email you a
-          sign-in link — no password needed.
+          sign-in link, no password needed.
         </p>
       </div>
 

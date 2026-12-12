@@ -193,7 +193,7 @@ export default async function AdminEbooksPage({
                           !ebook.pdf_path &&
                           !isEbookPreorder(ebook) ? (
                             <Badge variant="destructive">
-                              No PDF — checkout blocked
+                              No PDF, checkout blocked
                             </Badge>
                           ) : null}
                           {isEbookPreorder(ebook) && ebook.release_at ? (
