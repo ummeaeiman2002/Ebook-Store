@@ -259,6 +259,7 @@ export async function createOrder(
     email: string;
     mobile: string;
     currency: StoreCurrency;
+    checkoutCountry?: string | null;
     discountCode?: string | null;
   },
 ): Promise<CreateOrderResult> {
@@ -335,6 +336,7 @@ export async function createOrder(
       ? (discount.snapshot?.finalUsdCents ?? effectiveUsdCents)
       : null,
     currency: input.currency,
+    checkout_country: input.checkoutCountry ?? null,
     is_preorder: isPreorder,
     release_at_snapshot: isPreorder ? ebook.release_at : null,
     ...discountOrderFields(discount.snapshot),
@@ -385,6 +387,7 @@ export async function createBundleOrder(
     email: string;
     mobile: string;
     currency: StoreCurrency;
+    checkoutCountry?: string | null;
     discountCode?: string | null;
   },
 ): Promise<CreateBundleOrderResult> {
@@ -497,6 +500,7 @@ export async function createBundleOrder(
       ? (discount.snapshot?.finalUsdCents ?? bundle.price_usd_cents)
       : null,
     currency: input.currency,
+    checkout_country: input.checkoutCountry ?? null,
     // Per-item pre-order state lives on order_items; the order-level
     // flags stay false/null for bundle orders.
     is_preorder: false,

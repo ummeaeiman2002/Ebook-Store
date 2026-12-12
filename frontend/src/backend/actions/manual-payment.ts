@@ -20,7 +20,7 @@ export type ManualPaymentFormState =
       status: 'field-error';
       fieldErrors: Partial<
         Record<
-          'buyerEmail' | 'paymentMethod' | 'reference' | 'statedAmountPkr' | 'note' | 'screenshot',
+          'buyerEmail' | 'paymentMethod' | 'reference' | 'statedAmountPkr' | 'statedAmountUsd' | 'note' | 'screenshot',
           string
         >
       >;
@@ -32,13 +32,13 @@ function extractFieldErrors(
   issues: { path: PropertyKey[]; message: string }[],
 ): Partial<
   Record<
-    'buyerEmail' | 'paymentMethod' | 'reference' | 'statedAmountPkr' | 'note' | 'screenshot',
+    'buyerEmail' | 'paymentMethod' | 'reference' | 'statedAmountPkr' | 'statedAmountUsd' | 'note' | 'screenshot',
     string
   >
 > {
   const fieldErrors: Partial<
     Record<
-      'buyerEmail' | 'paymentMethod' | 'reference' | 'statedAmountPkr' | 'note' | 'screenshot',
+      'buyerEmail' | 'paymentMethod' | 'reference' | 'statedAmountPkr' | 'statedAmountUsd' | 'note' | 'screenshot',
       string
     >
   > = {};
@@ -51,6 +51,7 @@ function extractFieldErrors(
         field === 'paymentMethod' ||
         field === 'reference' ||
         field === 'statedAmountPkr' ||
+        field === 'statedAmountUsd' ||
         field === 'note' ||
         field === 'screenshot') &&
       !fieldErrors[field]
@@ -71,7 +72,8 @@ export async function submitManualPaymentAction(
     buyerEmail: formData.get('buyerEmail'),
     paymentMethod: formData.get('paymentMethod'),
     reference: formData.get('reference'),
-    statedAmountPkr: formData.get('statedAmountPkr'),
+    statedAmountPkr: formData.get('statedAmountPkr') || undefined,
+    statedAmountUsd: formData.get('statedAmountUsd') || undefined,
     note: formData.get('note') ?? undefined,
   });
 
@@ -169,6 +171,7 @@ export async function submitManualPaymentAction(
     paymentMethod: input.paymentMethod,
     reference: input.reference,
     statedAmountPkr: input.statedAmountPkr,
+    statedAmountUsdCents: input.statedAmountUsd,
     note: input.note,
     screenshot: {
       bytes: screenshotBytes,
@@ -245,7 +248,13 @@ export async function submitManualPaymentAction(
       return {
         status: 'error',
         message:
-          'Bank and wallet payment is available in Pakistan only. Please pay by card instead.',
+          'JazzCash and Easypaisa payment is available in Pakistan only. Please place a new order in USD and pay by bank transfer, or contact support.',
+      };
+    case 'amount-required':
+      return {
+        status: 'error',
+        message:
+          'Enter the exact amount you sent, then submit your payment proof again.',
       };
     case 'screenshot-required':
       return {

@@ -18,11 +18,14 @@ const initialState: ReviewPaymentState = { status: 'idle' };
 type ManualPaymentReviewProps = {
   submissionId: string;
   orderId: string;
+  /** Fraud-check warnings; approval then needs explicit confirmation. */
+  mismatchReasons?: string[];
 };
 
 export function ManualPaymentReview({
   submissionId,
   orderId,
+  mismatchReasons = [],
 }: ManualPaymentReviewProps) {
   const [approveState, approveAction, approving] = useActionState(
     approveManualPaymentAction,
@@ -75,9 +78,25 @@ export function ManualPaymentReview({
         </Alert>
       )}
 
-      <form action={approveAction}>
+      <form action={approveAction} className="space-y-3">
         <input type="hidden" name="submissionId" value={submissionId} />
         <input type="hidden" name="orderId" value={orderId} />
+        {mismatchReasons.length > 0 && (
+          <label className="flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/5 p-3 text-sm">
+            <input
+              type="checkbox"
+              name="confirmMismatch"
+              value="yes"
+              required
+              className="mt-1 size-4 shrink-0"
+            />
+            <span>
+              I have checked my own bank or wallet statement and this
+              payment is genuine, even though it does not match the
+              order country, method, or amount shown above.
+            </span>
+          </label>
+        )}
         <Button type="submit" size="sm" disabled={busy}>
           {approving ? 'Approving...' : 'Approve payment'}
         </Button>

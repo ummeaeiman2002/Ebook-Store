@@ -223,9 +223,13 @@ reissue in production.
 2. Fill in the title, slug (the URL part, e.g. `haraa-junoon`), and a
    description readers will see on the ebook page.
 3. Set **Price (PKR)**. Set **Price (USD, optional)** too if
-   international buyers should be able to buy it by card; leave USD
-   empty for a Pakistan-only (PKR) ebook — non-PK visitors then see
-   it as unavailable instead of a checkout that would fail.
+   international buyers should be able to buy it by bank remittance
+   (or by card later); leave USD empty for a Pakistan-only (PKR)
+   ebook — non-PK visitors then see it as unavailable instead of a
+   checkout that would fail. Suggested first-ebook prices (owner
+   direction, 2026-12-12): pre-order 600 PKR, regular 800 PKR,
+   USD 4.99. JazzCash/bank PKR arrives in full with no fees; the
+   higher USD price leaves room for bank/card fees later.
 4. Upload the cover image (JPG/PNG/WebP) and the ebook PDF. The PDF
    goes to private storage and is never publicly linked; buyers only
    ever receive their personalized watermarked copy.
@@ -242,6 +246,38 @@ reissue in production.
    free sample, and place a test order. For a bundle, repeat under
    **Bundles > New bundle** (at least two published ebooks, bundle
    price below the total of the parts in each currency set).
+
+## Manual-only launch (card switch off)
+
+Owner decision (2026-12-12): launch with manual payments only, card
+payments later. `CARD_PAYMENTS_ENABLED=false` (the default) hides
+every card/Polar option, rejects new card checkout creation
+server-side, and switches buyer wording to manual payment. Polar
+webhook events are still processed for safety. After Polar review
+approval, set `CARD_PAYMENTS_ENABLED=true` in hosting settings to
+turn card payments on; no code change is needed.
+
+While card is off:
+
+- **Pakistan buyers** pay in PKR by JazzCash, Easypaisa, or bank
+  transfer to the owner's account, then upload a payment screenshot.
+- **International buyers** pay the USD price by bank remittance to
+  the same account (`BANK_ACCOUNT_TITLE`, `BANK_NAME`, `BANK_IBAN`,
+  `BANK_SWIFT` in hosting settings, never in chat), then upload a
+  payment screenshot. Bank fees are paid by the sender.
+- The admin approval queue labels each proof JazzCash, bank transfer
+  (PKR), or bank transfer (USD remittance) with expected vs stated
+  amount and currency. Approval unlocks the ebook and sends the
+  email receipt, exactly like the JazzCash flow.
+- JazzCash/Easypaisa and PKR pricing stay Pakistan-only; a known
+  non-PK visitor can never submit a PKR proof.
+
+Apply migrations `0023` (USD stated amount on payment proofs) and
+`0024` (checkout country on orders) with the rest of the migrations
+before deploying this mode. The admin approval screen shows the
+order country, method, and expected vs stated amount, and warns
+with an extra confirmation checkbox when they mismatch (for
+example a USD order whose proof was paid in PKR in Pakistan).
 
 ## Polar card payments (automatic)
 
@@ -305,12 +341,15 @@ Setup:
 
 ## Pakistan-only manual payments
 
-PKR pricing and the bank/JazzCash/Easypaisa manual route are available
+PKR pricing and the JazzCash/Easypaisa manual route are available
 only to visitors whose geo-IP country is Pakistan (missing geo data falls
 back to the home market for local development). A known non-PK country is
-always charged in USD by card: the currency switcher cannot move them
-into PKR, order creation forces USD, and manual proof submission is
-rejected server-side. Non-PK visitors still see display-only local
+always charged in USD: the currency switcher cannot move them
+into PKR, order creation forces USD, and a PKR manual proof is
+rejected server-side. USD orders pay by international bank remittance
+while the card switch is off (see Manual-only launch above), or by
+card through Polar when it is on. Pakistan buyers may also choose
+bank transfer in PKR instead of JazzCash/Easypaisa. Non-PK visitors still see display-only local
 currency prices (AED, GBP, EUR, INR, and others) with the exact USD charge
 shown underneath.
 
@@ -500,7 +539,7 @@ file mein zara si tabdeeli bhi pakri jati hai.
 **Restore (Allah na kare zaroorat pare to):**
 
 1. Naya fresh Supabase project banayein.
-2. Migrations `0001` se `0022` tak tartib se apply karein.
+2. Migrations `0001` se `0024` tak tartib se apply karein.
 3. Supabase Auth > Users mein apna admin user haath se banayein, phir
    SQL Editor mein us ki id `admin_users` mein dal dein.
 4. Pehle dry-run (kuch write nahi hota), phir asal restore:

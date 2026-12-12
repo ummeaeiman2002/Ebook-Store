@@ -58,6 +58,7 @@ export async function approveManualPaymentAction(
   const result = await approveManualPayment(supabase, {
     submissionId: parsed.data.submissionId,
     adminUserId: auth.user.id,
+    confirmMismatch: formData.get('confirmMismatch') === 'yes',
   });
 
   if (result.status === 'not-found') {
@@ -91,6 +92,16 @@ export async function approveManualPaymentAction(
       status: 'error',
       message:
         'This ebook is unpublished or its PDF is missing, so the order cannot be approved. Publish the ebook with its PDF first, or refund the buyer and reject this proof.',
+    };
+  }
+
+  if (result.status === 'mismatch-confirmation-required') {
+    return {
+      status: 'error',
+      message:
+        'Warning: this payment does not match the order. ' +
+        result.reasons.join(' ') +
+        ' Tick the confirmation box only if you have verified the payment in your own bank or wallet statement.',
     };
   }
 
@@ -185,7 +196,8 @@ export async function rejectManualPaymentAction(
 
   if (
     result.status === 'order-expired' ||
-    result.status === 'product-unavailable'
+    result.status === 'product-unavailable' ||
+    result.status === 'mismatch-confirmation-required'
   ) {
     return {
       status: 'error',

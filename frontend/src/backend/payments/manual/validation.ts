@@ -36,7 +36,10 @@ export const submitManualPaymentSchema = z.object({
       'Enter the transaction ID or reference from your receipt.',
     ),
   // The amount the buyer says they sent, so the admin can compare it
-  // with the expected order amount before approving.
+  // with the expected order amount before approving. PKR orders send
+  // statedAmountPkr (whole rupees); USD bank-remittance orders send
+  // statedAmountUsd (dollars, up to 2 decimals, stored as cents). The
+  // service requires the one matching the order currency.
   statedAmountPkr: z
     .string()
     .trim()
@@ -48,7 +51,24 @@ export const submitManualPaymentSchema = z.object({
         .int()
         .min(1, 'Enter the amount you sent in PKR.')
         .max(1_000_000, 'Use 1,000,000 or less.'),
-    ),
+    )
+    .optional(),
+  statedAmountUsd: z
+    .string()
+    .trim()
+    .regex(
+      /^\d+(\.\d{1,2})?$/,
+      'Enter the amount you sent in USD, for example 4.99.',
+    )
+    .transform((value) => Math.round(Number(value) * 100))
+    .pipe(
+      z
+        .number()
+        .int()
+        .min(1, 'Enter the amount you sent in USD.')
+        .max(1_000_000, 'Use 10,000 or less.'),
+    )
+    .optional(),
   note: z
     .string()
     .trim()

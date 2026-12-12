@@ -35,6 +35,10 @@ beforeEach(() => {
   delete process.env.NEXT_PUBLIC_APP_URL;
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.CARD_PAYMENTS_ENABLED;
+  delete process.env.BANK_ACCOUNT_TITLE;
+  delete process.env.BANK_IBAN;
+  delete process.env.MANUAL_PAYMENT_INTL_ENABLED;
 });
 
 afterEach(() => {
@@ -83,9 +87,11 @@ describe('getHealth', () => {
     expect(result.checks.payments).toBe('unconfigured');
   });
 
-  it('reports ok when the database and both payment routes are configured', async () => {
+  it('reports ok in manual-only mode when PKR and USD manual routes are configured', async () => {
     process.env.MANUAL_PAYMENT_ACCOUNT_NAME = 'Store Owner';
     process.env.MANUAL_PAYMENT_ACCOUNT_NUMBER = '03001234567';
+    process.env.BANK_ACCOUNT_TITLE = 'Store Owner';
+    process.env.BANK_IBAN = 'PK00TEST0000000000000000';
     process.env.NEXT_PUBLIC_APP_URL = 'https://example.com';
     process.env.POLAR_ACCESS_TOKEN = 'polar_test_token';
     process.env.POLAR_WEBHOOK_SECRET = 'whsec_test';

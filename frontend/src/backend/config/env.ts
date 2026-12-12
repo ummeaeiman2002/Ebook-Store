@@ -106,6 +106,21 @@ export type PolarConfig = {
  * the browser. POLAR_SERVER selects the sandbox API unless explicitly set
  * to "production", so a misconfigured deploy cannot take real payments.
  */
+/**
+ * Card payment switch (owner decision 2026-12-12: manual-only launch).
+ * Card/Polar checkout is OFF unless CARD_PAYMENTS_ENABLED is exactly
+ * "true", even when Polar keys are configured. While off, buyers only
+ * see manual payment (JazzCash/Easypaisa in Pakistan, bank remittance
+ * abroad) and no new card checkout can be created. The Polar webhook
+ * still processes events for safety. Flip to "true" after Polar
+ * review approval to turn card payments on; no code change needed.
+ */
+export function isCardPaymentsEnabled(): boolean {
+  return (
+    process.env.CARD_PAYMENTS_ENABLED?.trim().toLowerCase() === 'true'
+  );
+}
+
 export function getPolarConfig(): PolarConfig | null {
   const accessToken = process.env.POLAR_ACCESS_TOKEN?.trim();
   const webhookSecret = process.env.POLAR_WEBHOOK_SECRET?.trim();
@@ -148,7 +163,9 @@ function getLocalManualPaymentConfig(): ManualPaymentConfig | null {
     return null;
   }
 
-  const accountName = optionalEnv(process.env.MANUAL_PAYMENT_ACCOUNT_NAME);
+  const accountName =
+    optionalEnv(process.env.MANUAL_PAYMENT_ACCOUNT_NAME) ??
+    optionalEnv(process.env.BANK_ACCOUNT_TITLE);
 
   if (!accountName) {
     return null;
@@ -156,9 +173,14 @@ function getLocalManualPaymentConfig(): ManualPaymentConfig | null {
 
   const methods: ManualPaymentMethod[] = [];
 
-  const accountNumber = optionalEnv(
-    process.env.MANUAL_PAYMENT_ACCOUNT_NUMBER,
-  );
+  // Bank transfer is offered in Pakistan too (owner correction
+  // 2026-12-12): PK buyers choose JazzCash/Easypaisa or bank transfer
+  // in PKR to the same account international buyers remit USD to.
+  const iban =
+    optionalEnv(process.env.MANUAL_PAYMENT_IBAN) ??
+    optionalEnv(process.env.BANK_IBAN);
+  const accountNumber =
+    optionalEnv(process.env.MANUAL_PAYMENT_ACCOUNT_NUMBER) ?? iban;
 
   if (accountNumber) {
     methods.push({
@@ -166,8 +188,10 @@ function getLocalManualPaymentConfig(): ManualPaymentConfig | null {
       label: 'Bank transfer',
       accountName,
       accountNumber,
-      bankName: optionalEnv(process.env.MANUAL_PAYMENT_BANK_NAME),
-      iban: optionalEnv(process.env.MANUAL_PAYMENT_IBAN),
+      bankName:
+        optionalEnv(process.env.MANUAL_PAYMENT_BANK_NAME) ??
+        optionalEnv(process.env.BANK_NAME),
+      iban,
       swift: null,
     });
   }
@@ -217,9 +241,12 @@ function getLocalManualPaymentConfig(): ManualPaymentConfig | null {
 
 /**
  * International (USD) manual payment instructions, kept separate from the
- * Pakistan accounts so buyers never see a wallet they cannot use. Uses a
- * configurable label so the owner can configure a bank wire, Wise, Payoneer,
- * or another USD-receiving account.
+ * Pakistan accounts so buyers never see a wallet they cannot use. This
+ * is the live route for non-PK buyers while card payments are off
+ * (manual-only launch, 2026-12-12): the buyer sends a bank remittance
+ * in USD, uploads the screenshot, and an admin approves it. Simple
+ * BANK_* names are preferred; the older MANUAL_PAYMENT_INTL_* names
+ * still work as aliases.
  */
 function getInternationalManualPaymentConfig(): ManualPaymentConfig | null {
   if (
@@ -229,12 +256,14 @@ function getInternationalManualPaymentConfig(): ManualPaymentConfig | null {
     return null;
   }
 
-  const accountName = optionalEnv(
-    process.env.MANUAL_PAYMENT_INTL_ACCOUNT_NAME,
-  );
-  const accountNumber = optionalEnv(
-    process.env.MANUAL_PAYMENT_INTL_ACCOUNT_NUMBER,
-  );
+  const accountName =
+    optionalEnv(process.env.BANK_ACCOUNT_TITLE) ??
+    optionalEnv(process.env.MANUAL_PAYMENT_INTL_ACCOUNT_NAME);
+  const iban =
+    optionalEnv(process.env.BANK_IBAN) ??
+    optionalEnv(process.env.MANUAL_PAYMENT_INTL_IBAN);
+  const accountNumber =
+    optionalEnv(process.env.MANUAL_PAYMENT_INTL_ACCOUNT_NUMBER) ?? iban;
 
   if (!accountName || !accountNumber) {
     return null;
@@ -249,13 +278,19 @@ function getInternationalManualPaymentConfig(): ManualPaymentConfig | null {
           'International bank transfer',
         accountName,
         accountNumber,
-        bankName: optionalEnv(process.env.MANUAL_PAYMENT_INTL_BANK_NAME),
-        iban: optionalEnv(process.env.MANUAL_PAYMENT_INTL_IBAN),
-        swift: optionalEnv(process.env.MANUAL_PAYMENT_INTL_SWIFT),
+        bankName:
+          optionalEnv(process.env.BANK_NAME) ??
+          optionalEnv(process.env.MANUAL_PAYMENT_INTL_BANK_NAME),
+        iban,
+        swift:
+          optionalEnv(process.env.BANK_SWIFT) ??
+          optionalEnv(process.env.MANUAL_PAYMENT_INTL_SWIFT),
       },
     ],
     instructions: optionalEnv(process.env.MANUAL_PAYMENT_INTL_INSTRUCTIONS),
-    whatsapp: optionalEnv(process.env.MANUAL_PAYMENT_INTL_WHATSAPP),
+    whatsapp:
+      optionalEnv(process.env.MANUAL_PAYMENT_INTL_WHATSAPP) ??
+      optionalEnv(process.env.MANUAL_PAYMENT_WHATSAPP),
   };
 }
 

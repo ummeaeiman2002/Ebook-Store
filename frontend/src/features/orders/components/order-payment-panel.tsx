@@ -94,6 +94,7 @@ export function OrderPaymentPanel({
           <Clock aria-hidden="true" />
           <AlertTitle>Payment Under Review</AlertTitle>
           <AlertDescription>
+            We are checking your payment. This usually takes a few hours.
             We will unlock your ebook after checking your payment screenshot.
             Reference <span className="font-mono">{submission.reference}</span>{' '}
             submitted {formatSubmittedAt(submission.submittedAt)}. Refresh
@@ -110,6 +111,23 @@ export function OrderPaymentPanel({
         <span className="text-sm text-muted-foreground">Amount due</span>
         <span className="text-lg font-semibold">{amountLabel}</span>
       </div>
+
+      <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+        <li>
+          Send exactly{' '}
+          <span className="font-semibold text-foreground">{amountLabel}</span>{' '}
+          using the details below.
+          {currency === 'USD'
+            ? ' Bank fees are paid by the sender, so please send the full amount.'
+            : ''}
+        </li>
+        <li>Take a screenshot of your payment.</li>
+        <li>Upload the screenshot in the form below and press the button.</li>
+        <li>
+          We check your payment, usually within a few hours, then your
+          ebook unlocks on this page.
+        </li>
+      </ol>
 
       <div className="space-y-3">
         <p className="text-sm font-medium">Pay using any method below</p>
@@ -291,29 +309,38 @@ export function OrderPaymentPanel({
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="statedAmountPkr">Amount you sent (PKR)</Label>
+          <Label htmlFor="statedAmount">
+            Amount you sent ({currency === 'USD' ? 'USD' : 'PKR'})
+          </Label>
           <Input
-            id="statedAmountPkr"
-            name="statedAmountPkr"
+            id="statedAmount"
+            name={currency === 'USD' ? 'statedAmountUsd' : 'statedAmountPkr'}
             type="number"
-            inputMode="numeric"
-            min={1}
+            inputMode={currency === 'USD' ? 'decimal' : 'numeric'}
+            step={currency === 'USD' ? '0.01' : undefined}
+            min={currency === 'USD' ? '0.01' : 1}
             required
-            placeholder={String(amount)}
+            placeholder={
+              currency === 'USD' ? (amount / 100).toFixed(2) : String(amount)
+            }
             aria-invalid={Boolean(
               state.status === 'field-error' &&
-                state.fieldErrors.statedAmountPkr,
+                (state.fieldErrors.statedAmountPkr ||
+                  state.fieldErrors.statedAmountUsd),
             )}
-            aria-describedby="statedAmountPkr-description"
+            aria-describedby="statedAmount-description"
           />
           {state.status === 'field-error' &&
-          state.fieldErrors.statedAmountPkr ? (
-            <p id="statedAmountPkr-description" className="text-xs text-destructive">
-              {state.fieldErrors.statedAmountPkr}
+          (state.fieldErrors.statedAmountPkr ||
+            state.fieldErrors.statedAmountUsd) ? (
+            <p id="statedAmount-description" className="text-xs text-destructive">
+              {state.fieldErrors.statedAmountPkr ??
+                state.fieldErrors.statedAmountUsd}
             </p>
           ) : (
-            <p id="statedAmountPkr-description" className="text-xs text-muted-foreground">
-              Enter the exact amount you sent, in rupees.
+            <p id="statedAmount-description" className="text-xs text-muted-foreground">
+              Enter the exact amount you sent
+              {currency === 'USD' ? ', in dollars.' : ', in rupees.'}
             </p>
           )}
         </div>
@@ -365,7 +392,7 @@ export function OrderPaymentPanel({
           )}
         </div>
 
-        <Button type="submit" className="w-full" disabled={pending}>
+        <Button type="submit" size="lg" className="w-full" disabled={pending}>
           <Wallet aria-hidden="true" />
           {pending ? 'Submitting proof...' : 'I have paid — submit proof'}
         </Button>

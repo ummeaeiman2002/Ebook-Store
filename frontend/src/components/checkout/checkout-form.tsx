@@ -79,6 +79,18 @@ export function CheckoutForm({
 
   return (
     <form action={formAction} className="space-y-4">
+      <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+        <li>Fill in your name, email and mobile number below.</li>
+        <li>Press the big button to create your order.</li>
+        <li>
+          On the next page, pay using the bank or wallet details shown,
+          then upload your payment screenshot.
+        </li>
+        <li>
+          We check your payment, usually within a few hours, and your
+          ebook unlocks.
+        </li>
+      </ol>
       {bundleId ? (
         <input type="hidden" name="bundleId" value={bundleId} />
       ) : (
@@ -259,7 +271,7 @@ export function CheckoutForm({
         Your mobile number and email address will be printed as a watermark on every page of your personalized copy after purchase is confirmed.
       </p>
 
-      <Button type="submit" className="w-full" disabled={pending}>
+      <Button type="submit" size="lg" className="w-full" disabled={pending}>
         {pending
           ? 'Creating order...'
           : isPreorder

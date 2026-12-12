@@ -1,6 +1,10 @@
 import 'server-only';
 
-import { getManualPaymentConfig, getPolarConfig } from '@/backend/config/env';
+import {
+  getManualPaymentConfig,
+  getPolarConfig,
+  isCardPaymentsEnabled,
+} from '@/backend/config/env';
 import { logError } from '@/backend/lib/logger';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
 
@@ -50,10 +54,13 @@ export async function getHealth(): Promise<HealthResult> {
 
 async function computeHealth(): Promise<HealthResult> {
   const checkedAt = new Date().toISOString();
-  // Both payment routes must be configured for a green light: an
-  // OR-check would report healthy while USD card checkout is broken.
+  // Every live payment route must be configured for a green light.
+  // Manual-only launch: PKR manual + international bank manual.
+  // When the card switch is on, Polar must be configured too.
   const payments =
-    getManualPaymentConfig('PKR') && getPolarConfig()
+    getManualPaymentConfig('PKR') &&
+    getManualPaymentConfig('USD') &&
+    (!isCardPaymentsEnabled() || getPolarConfig())
       ? 'configured'
       : 'unconfigured';
   const supabase = createSupabaseServiceRoleClient();

@@ -2,7 +2,10 @@ import 'server-only';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { getPolarConfig } from '@/backend/config/env';
+import {
+  getPolarConfig,
+  isCardPaymentsEnabled,
+} from '@/backend/config/env';
 import { logError } from '@/backend/lib/logger';
 import {
   isPendingOrderExpired,
@@ -87,6 +90,13 @@ export async function ensurePolarCheckoutForOrder(
   supabase: SupabaseClient,
   orderNumber: string,
 ): Promise<EnsurePolarCheckoutResult> {
+  // Manual-only launch switch: no new card checkout while card
+  // payments are off, even if Polar keys are configured. Existing
+  // webhook events are still processed by the webhook handler.
+  if (!isCardPaymentsEnabled()) {
+    return { status: 'unconfigured' };
+  }
+
   const config = getPolarConfig();
 
   if (!config) {

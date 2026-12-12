@@ -43,6 +43,8 @@ export type ManualPaymentSubmission = {
   reference: string;
   /** Amount the buyer says they sent (PKR); null on older proofs. */
   stated_amount_pkr: number | null;
+  /** Amount the buyer says they sent (USD cents); null for PKR proofs. */
+  stated_amount_usd_cents: number | null;
   note: string | null;
   /** Private storage path of the buyer's payment screenshot, if any. */
   screenshot_path: string | null;

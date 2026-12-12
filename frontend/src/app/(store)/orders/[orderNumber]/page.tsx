@@ -21,7 +21,11 @@ import {
 } from '@/backend/orders/expiry';
 import { getClientKey } from '@/backend/http/client-ip';
 import { rateLimit } from '@/backend/rate-limit/memory';
-import { getManualPaymentConfig, getPolarConfig } from '@/backend/config/env';
+import {
+  getManualPaymentConfig,
+  getPolarConfig,
+  isCardPaymentsEnabled,
+} from '@/backend/config/env';
 import {
   canUseManualPayments,
   detectRequestCountry,
@@ -165,14 +169,20 @@ export default async function OrderPage({ params }: OrderPageProps) {
   const charge = orderChargeAmount(order);
   const orderCurrency = charge?.currency ?? order.currency;
   const country = detectRequestCountry(await headers());
-  // Pakistan-only manual route: international visitors only ever see card
-  // payment, and the server actions enforce the same gate.
+  // Manual routes: PKR orders pay by JazzCash/Easypaisa from Pakistan
+  // only. USD orders pay by card when the card switch is on, otherwise
+  // by international bank remittance with screenshot approval
+  // (manual-only launch). Server actions enforce the same gates.
+  const cardEnabled = isCardPaymentsEnabled();
   const manualAllowed =
     orderCurrency === 'PKR' && canUseManualPayments(country);
+  const intlManualAllowed = orderCurrency === 'USD' && !cardEnabled;
   const manualPaymentConfig = manualAllowed
     ? getManualPaymentConfig('PKR')
-    : null;
-  const polarConfigured = getPolarConfig() !== null;
+    : intlManualAllowed
+      ? getManualPaymentConfig('USD')
+      : null;
+  const polarConfigured = cardEnabled && getPolarConfig() !== null;
   // Pre-orders follow the ebook's current release date; the order
   // snapshot is the fallback if the date was cleared after purchase.
   const releaseAt = ebook?.release_at ?? order.release_at_snapshot;
@@ -221,9 +231,11 @@ export default async function OrderPage({ params }: OrderPageProps) {
                   ? 'This bundle includes pre-order ebooks. Pay now and each ebook unlocks on its own release date.'
                   : awaitingRelease && releaseAt
                     ? `This is a pre-order at the pre-order price. Pay now and your ebook unlocks on ${formatReleaseDate(releaseAt)}.`
-                    : orderCurrency === 'USD'
+                    : orderCurrency === 'USD' && cardEnabled
                       ? 'Pay securely by card. Your download unlocks as soon as the payment is confirmed.'
-                      : 'Pay the store owner directly from your bank or wallet app, then upload your payment screenshot for verification.'}
+                      : orderCurrency === 'USD'
+                        ? 'Send the amount by bank transfer, then upload your payment screenshot. We unlock your ebook after checking it.'
+                        : 'Pay the store owner directly from your bank or wallet app, then upload your payment screenshot for verification.'}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -232,13 +244,13 @@ export default async function OrderPage({ params }: OrderPageProps) {
                   Payment for this order is closed. Place a new order from
                   the catalog to buy this ebook at the current price.
                 </p>
-              ) : orderCurrency === 'USD' ? (
+              ) : orderCurrency === 'USD' && cardEnabled ? (
                 <PolarPaymentPanel
                   orderNumber={order.order_number}
                   amount={charge?.amount ?? 0}
                   configured={polarConfigured}
                 />
-              ) : manualAllowed ? (
+              ) : manualAllowed || intlManualAllowed ? (
                 <OrderPaymentPanel
                   orderNumber={order.order_number}
                   currency={orderCurrency}
@@ -520,7 +532,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
             <CardTitle>What happens next</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm text-muted-foreground">
-            {orderCurrency === 'USD' ? (
+            {orderCurrency === 'USD' && cardEnabled ? (
               <>
                 <p>1. Pay by card on the secure checkout page.</p>
                 <p>2. Your order is marked paid automatically as soon as the payment is confirmed.</p>
@@ -528,9 +540,9 @@ export default async function OrderPage({ params }: OrderPageProps) {
               </>
             ) : (
               <>
-                <p>1. Transfer the exact amount using any listed bank or wallet account, then upload your payment screenshot on this page.</p>
-                <p>2. The store owner verifies the payment. Only then is the order marked paid and your personalized PDF prepared.</p>
-                <p>3. After approval, unlock your ebook: your mobile number and email address are printed on every page, and your one-time download, which expires in 10 minutes, is ready.</p>
+                <p>1. Send the exact amount using the bank or wallet details above.</p>
+                <p>2. Upload your payment screenshot on this page.</p>
+                <p>3. We are checking your payment. This usually takes a few hours. After approval, unlock your ebook here: your mobile number and email address are printed on every page, and your one-time download, which expires in 10 minutes, is ready.</p>
               </>
             )}
           </CardContent>

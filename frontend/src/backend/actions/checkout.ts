@@ -200,6 +200,7 @@ export async function createOrderAction(
   const result = await createOrder(supabase, {
     ...parsed.data,
     currency,
+    checkoutCountry: country,
     discountCode: typeof discountCode === 'string' ? discountCode : null,
   });
 
@@ -251,6 +252,7 @@ export async function createBundleOrderAction(
   const result = await createBundleOrder(supabase, {
     ...parsed.data,
     currency,
+    checkoutCountry: country,
     discountCode: typeof discountCode === 'string' ? discountCode : null,
   });
 

@@ -8,6 +8,7 @@ import { logError } from '@/backend/lib/logger';
 import { isPendingOrderExpired } from '@/backend/orders/expiry';
 import { checkOrderProductAvailability } from '@/backend/orders/product-availability';
 import type { ManualPaymentMethodId, ManualPaymentStatus } from '@/types/domain';
+import { checkManualPaymentMismatch } from './mismatch';
 
 type SubmissionRow = {
   id: string;
@@ -15,6 +16,8 @@ type SubmissionRow = {
   status: ManualPaymentStatus;
   payment_method: ManualPaymentMethodId;
   reference: string;
+  stated_amount_pkr: number | null;
+  stated_amount_usd_cents: number | null;
 };
 
 type OrderRow = {
@@ -23,6 +26,10 @@ type OrderRow = {
   created_at: string;
   ebook_id: string | null;
   bundle_id: string | null;
+  currency: string;
+  amount_pkr: number | null;
+  amount_usd_cents: number | null;
+  checkout_country: string | null;
 };
 
 export type ReviewManualPaymentResult =
@@ -37,6 +44,7 @@ export type ReviewManualPaymentResult =
   | { status: 'order-not-payable' }
   | { status: 'order-expired' }
   | { status: 'product-unavailable' }
+  | { status: 'mismatch-confirmation-required'; reasons: string[] }
   | { status: 'error' };
 
 async function loadSubmission(
@@ -45,7 +53,7 @@ async function loadSubmission(
 ): Promise<{ submission: SubmissionRow | null; error: boolean }> {
   const { data, error } = await supabase
     .from('manual_payment_submissions')
-    .select('id,order_id,status,payment_method,reference')
+    .select('id,order_id,status,payment_method,reference,stated_amount_pkr,stated_amount_usd_cents')
     .eq('id', submissionId)
     .maybeSingle();
 
@@ -65,7 +73,7 @@ async function loadOrderStatus(
 ): Promise<{ order: OrderRow | null; error: boolean }> {
   const { data, error } = await supabase
     .from('orders')
-    .select('id,status,created_at,ebook_id,bundle_id')
+    .select('id,status,created_at,ebook_id,bundle_id,currency,amount_pkr,amount_usd_cents,checkout_country')
     .eq('id', orderId)
     .maybeSingle();
 
@@ -81,7 +89,12 @@ async function loadOrderStatus(
 
 export async function approveManualPayment(
   supabase: SupabaseClient,
-  args: { submissionId: string; adminUserId: string },
+  args: {
+    submissionId: string;
+    adminUserId: string;
+    /** Admin explicitly confirmed a fraud-check mismatch warning. */
+    confirmMismatch?: boolean;
+  },
 ): Promise<ReviewManualPaymentResult> {
   const loaded = await loadSubmission(supabase, args.submissionId);
 
@@ -123,6 +136,17 @@ export async function approveManualPayment(
   }
 
   const order = loadedOrder.order;
+
+  // Fraud check: a proof whose country/method/amount does not match
+  // the order needs the admin's explicit extra confirmation.
+  const mismatch = checkManualPaymentMismatch({ order, submission });
+
+  if (mismatch.mismatch && !args.confirmMismatch) {
+    return {
+      status: 'mismatch-confirmation-required',
+      reasons: mismatch.reasons,
+    };
+  }
 
   if (order.status === 'pending_payment') {
     // Pending orders expire after 7 days: approving a stale order

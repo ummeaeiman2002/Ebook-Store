@@ -25,6 +25,7 @@ import { ResendReceiptButton } from '@/features/orders/components/resend-receipt
 import { ManualRefundButton } from '@/features/orders/components/manual-refund-button';
 import { OrderStatusBadge } from '@/features/orders/components/order-status-badge';
 import { getAdminOrderDetail } from '@/backend/orders/queries';
+import { checkManualPaymentMismatch } from '@/backend/payments/manual/mismatch';
 import type {
   ManualPaymentMethodId,
   ManualPaymentStatus,
@@ -53,6 +54,19 @@ const MANUAL_PAYMENT_METHOD_LABELS: Record<ManualPaymentMethodId, string> = {
   jazzcash: 'JazzCash',
   easypaisa: 'Easypaisa',
 };
+
+/** Distinguishes JazzCash / bank-PKR / bank-USD in the approval queue. */
+function manualMethodLabel(
+  method: ManualPaymentMethodId,
+  currency: string,
+): string {
+  if (method === 'bank_transfer') {
+    return currency === 'USD'
+      ? 'Bank transfer (USD remittance)'
+      : 'Bank transfer (PKR)';
+  }
+  return MANUAL_PAYMENT_METHOD_LABELS[method];
+}
 
 const MANUAL_PAYMENT_STATUS_LABELS: Record<ManualPaymentStatus, string> = {
   pending_review: 'Awaiting review',
@@ -329,7 +343,12 @@ export default async function AdminOrderDetailPage({
             </p>
           ) : (
             <ul className="space-y-3">
-              {manualPayments.map((payment) => (
+              {manualPayments.map((payment) => {
+                const mismatch = checkManualPaymentMismatch({
+                  order,
+                  submission: payment,
+                });
+                return (
                 <li
                   key={payment.id}
                   className="space-y-3 rounded-lg border border-border p-3"
@@ -337,7 +356,7 @@ export default async function AdminOrderDetailPage({
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="space-y-1">
                       <p className="text-sm font-medium">
-                        {MANUAL_PAYMENT_METHOD_LABELS[payment.payment_method]}{' '}
+                        {manualMethodLabel(payment.payment_method, order.currency)}{' '}
                         <span className="font-mono text-xs text-muted-foreground">
                           {payment.reference}
                         </span>
@@ -351,6 +370,42 @@ export default async function AdminOrderDetailPage({
                     </Badge>
                   </div>
 
+                  <p className="text-sm">
+                    Order country:{' '}
+                    <span className="font-semibold">
+                      {order.checkout_country ?? 'Unknown'}
+                    </span>
+                    {' · '}Expected:{' '}
+                    <span className="font-semibold">
+                      {order.currency === 'USD' &&
+                      order.amount_usd_cents !== null
+                        ? formatUsdCents(order.amount_usd_cents)
+                        : order.amount_pkr !== null
+                          ? formatPkr(order.amount_pkr)
+                          : formatOrderAmount(order)}
+                    </span>
+                  </p>
+
+                  {mismatch.mismatch && (
+                    <Alert variant="destructive">
+                      <AlertCircle aria-hidden="true" />
+                      <AlertTitle>
+                        Warning: payment does not match this order
+                      </AlertTitle>
+                      <AlertDescription>
+                        <ul className="list-disc space-y-1 pl-5">
+                          {mismatch.reasons.map((reason) => (
+                            <li key={reason}>{reason}</li>
+                          ))}
+                        </ul>
+                        <p className="mt-2">
+                          Do not approve unless you have verified this exact
+                          payment in your own bank or wallet statement.
+                        </p>
+                      </AlertDescription>
+                    </Alert>
+                  )}
+
                   {payment.note && (
                     <p className="whitespace-pre-line text-sm text-muted-foreground">
                       {payment.note}
@@ -363,9 +418,12 @@ export default async function AdminOrderDetailPage({
                         Expected amount
                       </dt>
                       <dd className="font-semibold">
-                        {order.amount_pkr !== null
-                          ? formatPkr(order.amount_pkr)
-                          : formatOrderAmount(order)}
+                        {order.currency === 'USD' &&
+                        order.amount_usd_cents !== null
+                          ? formatUsdCents(order.amount_usd_cents)
+                          : order.amount_pkr !== null
+                            ? formatPkr(order.amount_pkr)
+                            : formatOrderAmount(order)}
                       </dd>
                     </div>
                     <div>
@@ -374,21 +432,31 @@ export default async function AdminOrderDetailPage({
                       </dt>
                       <dd
                         className={
-                          payment.stated_amount_pkr !== null &&
-                          order.amount_pkr !== null &&
-                          payment.stated_amount_pkr !== order.amount_pkr
+                          (payment.stated_amount_pkr !== null &&
+                            order.amount_pkr !== null &&
+                            payment.stated_amount_pkr !== order.amount_pkr) ||
+                          (payment.stated_amount_usd_cents !== null &&
+                            order.amount_usd_cents !== null &&
+                            payment.stated_amount_usd_cents !==
+                              order.amount_usd_cents)
                             ? 'font-semibold text-destructive'
                             : 'font-semibold'
                         }
                       >
-                        {payment.stated_amount_pkr !== null
-                          ? formatPkr(payment.stated_amount_pkr)
-                          : 'Not provided'}
+                        {payment.stated_amount_usd_cents !== null
+                          ? formatUsdCents(payment.stated_amount_usd_cents)
+                          : payment.stated_amount_pkr !== null
+                            ? formatPkr(payment.stated_amount_pkr)
+                            : 'Not provided'}
                       </dd>
                     </div>
-                    {payment.stated_amount_pkr !== null &&
-                    order.amount_pkr !== null &&
-                    payment.stated_amount_pkr !== order.amount_pkr ? (
+                    {(payment.stated_amount_pkr !== null &&
+                      order.amount_pkr !== null &&
+                      payment.stated_amount_pkr !== order.amount_pkr) ||
+                    (payment.stated_amount_usd_cents !== null &&
+                      order.amount_usd_cents !== null &&
+                      payment.stated_amount_usd_cents !==
+                        order.amount_usd_cents) ? (
                       <p className="col-span-2 text-xs font-medium text-destructive">
                         Amounts do not match. Verify carefully in your wallet
                         or bank statement before approving.
@@ -444,10 +512,14 @@ export default async function AdminOrderDetailPage({
                       <ManualPaymentReview
                         submissionId={payment.id}
                         orderId={order.id}
+                        mismatchReasons={
+                          mismatch.mismatch ? mismatch.reasons : []
+                        }
                       />
                     )}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </CardContent>

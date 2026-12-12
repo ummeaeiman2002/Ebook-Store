@@ -23,6 +23,7 @@ export type SubmitManualPaymentResult =
   | { status: 'not-configured' }
   | { status: 'geo-restricted' }
   | { status: 'screenshot-required' }
+  | { status: 'amount-required' }
   | { status: 'expired' }
   | { status: 'unavailable' }
   | { status: 'error' };
@@ -50,7 +51,8 @@ export async function submitManualPayment(
     buyerEmail: string;
     paymentMethod: ManualPaymentMethodId;
     reference: string;
-    statedAmountPkr: number;
+    statedAmountPkr?: number;
+    statedAmountUsdCents?: number;
     note?: string;
     screenshot?: PaymentScreenshot;
     country?: string | null;
@@ -115,17 +117,27 @@ export async function submitManualPayment(
     return { status: 'unavailable' };
   }
 
-  // Owner rule: the manual bank/JazzCash/Easypaisa route is Pakistan-only.
-  // International orders pay by card through Polar, and a known non-PK
-  // visitor can never submit a manual proof.
-  if (
-    typedOrder.currency !== 'PKR' ||
-    !canUseManualPayments(input.country ?? null)
-  ) {
+  // Owner rules: PKR pricing and the JazzCash/Easypaisa route are
+  // Pakistan-only; a known non-PK visitor can never submit a PKR
+  // manual proof. USD orders use the international bank-remittance
+  // manual route (manual-only launch, 2026-12-12); the order currency
+  // is the gate there, so a buyer who checked out in USD can always
+  // submit their remittance proof.
+  const isUsdOrder = typedOrder.currency === 'USD';
+
+  if (!isUsdOrder && !canUseManualPayments(input.country ?? null)) {
     return { status: 'geo-restricted' };
   }
 
-  const config = getManualPaymentConfig('PKR');
+  if (
+    isUsdOrder
+      ? !input.statedAmountUsdCents
+      : !input.statedAmountPkr
+  ) {
+    return { status: 'amount-required' };
+  }
+
+  const config = getManualPaymentConfig(isUsdOrder ? 'USD' : 'PKR');
 
   if (!config) {
     return { status: 'not-configured' };
@@ -204,7 +216,10 @@ export async function submitManualPayment(
       order_id: typedOrder.id,
       payment_method: input.paymentMethod,
       reference: normalizedReference,
-      stated_amount_pkr: input.statedAmountPkr,
+      stated_amount_pkr: isUsdOrder ? null : input.statedAmountPkr,
+      stated_amount_usd_cents: isUsdOrder
+        ? input.statedAmountUsdCents
+        : null,
       note: input.note ?? null,
       screenshot_path: screenshotPath,
       screenshot_sha256: screenshotSha256,
