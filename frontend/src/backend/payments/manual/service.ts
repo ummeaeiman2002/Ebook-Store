@@ -6,11 +6,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import {
   getManualPaymentConfig,
-  isCardPaymentsEnabled,
 } from '@/backend/config/env';
 import { canUseManualPayments } from '@/backend/currency/resolver';
 import { logError } from '@/backend/lib/logger';
 import { isPendingOrderExpired } from '@/backend/orders/expiry';
+import { isCardPaymentsEffectivelyEnabled } from '@/backend/settings/service';
 import { checkOrderProductAvailability } from '@/backend/orders/product-availability';
 import type { ManualPaymentMethodId } from '@/types/domain';
 import { normalizePaymentReference, PAYMENT_PROOF_BUCKET } from './validation';
@@ -130,7 +130,7 @@ export async function submitManualPayment(
   // just in the UI.
   const isUsdOrder = typedOrder.currency === 'USD';
 
-  if (isUsdOrder && isCardPaymentsEnabled()) {
+  if (isUsdOrder && (await isCardPaymentsEffectivelyEnabled(supabase))) {
     return { status: 'card-route' };
   }
 

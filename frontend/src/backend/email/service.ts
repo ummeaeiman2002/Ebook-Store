@@ -9,6 +9,7 @@ import {
 } from '@/backend/config/env';
 import { logError, logInfo } from '@/backend/lib/logger';
 import type { StoreCurrency } from '@/types/domain';
+import { isCardPaymentsEffectivelyEnabled } from '@/backend/settings/service';
 import { buildReceiptEmail, type ReceiptItem } from './receipt';
 
 export type SendReceiptResult =
@@ -181,7 +182,12 @@ export async function sendOrderReceipt(
       return { status: 'error' };
     }
 
+    const cardEnabled =
+      currency === 'USD'
+        ? await isCardPaymentsEffectivelyEnabled(supabase)
+        : false;
     const email = buildReceiptEmail({
+      cardEnabled,
       orderNumber: order.order_number,
       // Greet the name from the order snapshot, not the buyer row
       // a later unverified checkout may have rewritten.

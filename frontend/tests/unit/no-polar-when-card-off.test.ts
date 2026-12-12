@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 /**
  * Owner rule (12 Dec 2026): while CARD_PAYMENTS_ENABLED is off, Polar
  * and card wording must appear nowhere buyer-facing. Policy pages and
- * the secure-payment note already branch on isCardPaymentsEnabled();
+ * the secure-payment note already branch on the effective card state;
  * these guards keep it that way. There is also never a card-details
  * form in this codebase: card entry was always on Polar's hosted
  * checkout.
@@ -30,7 +30,7 @@ describe('no Polar/card wording while card switch is off', () => {
       'components/checkout/secure-payment-note.tsx',
     ]) {
       const text = readFileSync(join(SRC, rel), 'utf8');
-      expect(text, rel).toContain('isCardPaymentsEnabled');
+      expect(text, rel).toContain('isCardPaymentsEffectivelyEnabled');
     }
   });
 
@@ -49,7 +49,7 @@ describe('no Polar/card wording while card switch is off', () => {
       .filter((line) => line.includes('Polar'));
     expect(polarLines.length).toBeGreaterThan(0);
     // Both occurrences sit under a card-switch condition nearby.
-    expect(text.match(/isCardPaymentsEnabled\(\)/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(text.match(/data\.cardEnabled === true/g)?.length).toBeGreaterThanOrEqual(2);
   });
 
   it('there is no card-details form anywhere in the codebase', () => {

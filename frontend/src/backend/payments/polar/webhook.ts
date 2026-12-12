@@ -5,8 +5,8 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 
-import { isCardPaymentsEnabled } from '@/backend/config/env';
 import { recordDiscountUse } from '@/backend/discounts/service';
+import { isCardPaymentsEffectivelyEnabled } from '@/backend/settings/service';
 import { sendOrderReceipt } from '@/backend/email/service';
 import { revokeOrderDownloadLinks } from '@/backend/downloads/service';
 import { logError, logWarn } from '@/backend/lib/logger';
@@ -764,7 +764,7 @@ export async function processPolarWebhook(
   // the order paid or unlock anything. Queue a refund-needed entry
   // for the owner to refund in Polar and acknowledge (200) so Polar
   // stops retrying. Refund events above still process normally.
-  if (!isCardPaymentsEnabled()) {
+  if (!(await isCardPaymentsEffectivelyEnabled(supabase))) {
     logWarn('Polar webhook: card payment settled while card switch is off', {
       orderNumber: order.order_number,
       polarOrderId: polarOrder.id,

@@ -47,6 +47,9 @@ import {
   serializeJsonLd,
 } from "@/lib/seo";
 
+// Secure-payment wording follows the admin card toggle; never prerender.
+export const dynamic = "force-dynamic";
+
 type EbookDetailPageProps = {
   params: Promise<{ slug: string }>;
 };

@@ -145,9 +145,9 @@ describe('buildReceiptEmail', () => {
   });
 
   it('shows the Polar tax note only when the card switch is on', () => {
-    process.env.CARD_PAYMENTS_ENABLED = 'true';
-    try {
+    {
       const email = buildReceiptEmail({
+        cardEnabled: true,
         orderNumber: 'ES-2',
         buyerName: 'Buyer',
         bundleName: null,
@@ -159,8 +159,6 @@ describe('buildReceiptEmail', () => {
       });
       expect(email.text).toContain('handled by Polar');
       expect(email.html).toContain('handled by Polar');
-    } finally {
-      delete process.env.CARD_PAYMENTS_ENABLED;
     }
   });
 });

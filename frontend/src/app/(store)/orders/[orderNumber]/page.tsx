@@ -15,6 +15,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { getOrderByNumber, getOrderItems } from '@/backend/orders/queries';
+import { isCardPaymentsEffectivelyEnabled } from '@/backend/settings/service';
 import {
   isPendingOrderExpired,
   pendingPaymentDeadline,
@@ -24,7 +25,6 @@ import { rateLimit } from '@/backend/rate-limit/memory';
 import {
   getManualPaymentConfig,
   getPolarConfig,
-  isCardPaymentsEnabled,
 } from '@/backend/config/env';
 import {
   canUseManualPayments,
@@ -182,7 +182,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
   // only. USD orders pay by card when the card switch is on, otherwise
   // by international bank remittance with screenshot approval
   // (manual-only launch). Server actions enforce the same gates.
-  const cardEnabled = isCardPaymentsEnabled();
+  const cardEnabled = await isCardPaymentsEffectivelyEnabled();
   const manualAllowed =
     orderCurrency === 'PKR' && canUseManualPayments(country);
   const intlManualAllowed = orderCurrency === 'USD' && !cardEnabled;

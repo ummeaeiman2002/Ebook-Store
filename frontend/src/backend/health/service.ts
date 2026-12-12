@@ -3,9 +3,9 @@ import 'server-only';
 import {
   getManualPaymentConfig,
   getPolarConfig,
-  isCardPaymentsEnabled,
 } from '@/backend/config/env';
 import { getTrustedEdge } from '@/backend/config/trusted-edge';
+import { isCardPaymentsEffectivelyEnabled } from '@/backend/settings/service';
 import { logError } from '@/backend/lib/logger';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
 
@@ -80,10 +80,11 @@ async function computeHealth(): Promise<HealthResult> {
   // Every live payment route must be configured for a green light.
   // Manual-only launch: PKR manual + international bank manual.
   // When the card switch is on, Polar must be configured too.
+  const cardEffective = await isCardPaymentsEffectivelyEnabled();
   const payments =
     getManualPaymentConfig('PKR') &&
     getManualPaymentConfig('USD') &&
-    (!isCardPaymentsEnabled() || getPolarConfig())
+    (!cardEffective || getPolarConfig())
       ? 'configured'
       : 'unconfigured';
   const supabase = createSupabaseServiceRoleClient();

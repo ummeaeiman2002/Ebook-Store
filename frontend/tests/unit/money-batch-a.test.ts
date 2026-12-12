@@ -34,6 +34,8 @@ function fakeSupabase(state: {
     if (name === 'purchases') return state.purchases;
     if (name === 'download_links') return state.downloadLinks;
     if (name === 'admin_audit_logs') return state.audits;
+    if (name === 'store_settings')
+      return [{ id: true, card_payments_enabled: true }];
     return state.events;
   }
 

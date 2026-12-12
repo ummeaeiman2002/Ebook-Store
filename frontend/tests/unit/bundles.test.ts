@@ -556,6 +556,7 @@ function polarTables(orderOverrides: Partial<Row> = {}) {
     download_links: [],
     admin_audit_logs: [],
     payment_webhook_events: [],
+    store_settings: [{ id: true, card_payments_enabled: true }],
   };
 }
 

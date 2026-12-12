@@ -14,6 +14,7 @@ import {
   Package,
   Percent,
   ReceiptText,
+  Settings,
   Star,
   Users,
 } from "lucide-react";
@@ -34,6 +35,7 @@ const adminNavigation = [
   { href: "/admin/reviews", label: "Reviews", icon: Star },
   { href: "/admin/check-pdf", label: "Check PDF", icon: FileSearch },
   { href: "/admin/backup", label: "Backup", icon: HardDriveDownload },
+  { href: "/admin/settings", label: "Settings", icon: Settings },
 ];
 
 type AdminShellProps = {

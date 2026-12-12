@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { isCardPaymentsEnabled } from "@/backend/config/env";
+import { isCardPaymentsEffectivelyEnabled } from "@/backend/settings/service";
+
+// Card wording follows the admin toggle; never prerender.
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
@@ -127,8 +130,8 @@ function buildSections(cardEnabled: boolean) {
 ];
 }
 
-export default function TermsPage() {
-  const sections = buildSections(isCardPaymentsEnabled());
+export default async function TermsPage() {
+  const sections = buildSections((await isCardPaymentsEffectivelyEnabled()));
   return (
     <main
       id="main-content"

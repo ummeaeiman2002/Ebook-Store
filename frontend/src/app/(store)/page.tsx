@@ -20,7 +20,10 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { isCardPaymentsEnabled } from "@/backend/config/env";
+import { isCardPaymentsEffectivelyEnabled } from "@/backend/settings/service";
+
+// Card wording follows the admin toggle; never prerender.
+export const dynamic = "force-dynamic";
 
 const highlights = [
   {
@@ -63,7 +66,7 @@ const steps = [
   },
 ];
 
-export default function StoreHomePage() {
+export default async function StoreHomePage() {
   return (
     <main id="main-content">
       <section className="relative overflow-hidden border-b border-border/70">
@@ -91,7 +94,7 @@ export default function StoreHomePage() {
               </h1>
               <p className="max-w-xl text-pretty text-base text-muted-foreground sm:text-lg">
                 Buy Huma Qureshi&apos;s complete Urdu novels as ebooks. Pay{" "}
-                {isCardPaymentsEnabled()
+                {(await isCardPaymentsEffectivelyEnabled())
                   ? "securely by card or JazzCash"
                   : "by JazzCash, Easypaisa, or bank transfer"}{" "}
                 and receive your own personalized

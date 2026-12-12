@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { LockKeyhole } from "lucide-react";
 
-import { isCardPaymentsEnabled } from "@/backend/config/env";
+import { isCardPaymentsEffectivelyEnabled } from "@/backend/settings/service";
 
 /**
  * Short trust note shown near buy buttons. Wording follows the live
@@ -9,12 +9,12 @@ import { isCardPaymentsEnabled } from "@/backend/config/env";
  * manual-verification wording otherwise (JazzCash/Easypaisa/bank in
  * Pakistan, bank remittance abroad).
  */
-export function SecurePaymentNote({
+export async function SecurePaymentNote({
   currency,
 }: {
   currency: "PKR" | "USD";
 }) {
-  const cardEnabled = isCardPaymentsEnabled();
+  const cardEnabled = await isCardPaymentsEffectivelyEnabled();
 
   return (
     <p className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">

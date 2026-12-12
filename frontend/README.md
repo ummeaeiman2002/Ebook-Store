@@ -169,6 +169,7 @@ be exposed with a `NEXT_PUBLIC_` prefix.
    - `supabase/migrations/0024_checkout_country.sql`
    - `supabase/migrations/0025_admin_order_messages.sql`
    - `supabase/migrations/0026_refund_pending_amounts.sql`
+   - `supabase/migrations/0027_store_settings.sql`
 
    Deploy order matters: apply migration `0021` BEFORE deploying the
    matching code — the app reads/writes its new columns and calls its
@@ -266,9 +267,14 @@ checkout created before the switch was turned off that still settles
 at Polar does NOT mark the order paid or unlock the ebook: the
 webhook queues a `card_disabled_payment_refund_needed` audit entry
 and acknowledges the event, and the owner refunds that payment in
-the Polar dashboard. After Polar review approval, set
-`CARD_PAYMENTS_ENABLED=true` in hosting settings to turn card
-payments on; no code change is needed.
+the Polar dashboard. Card needs BOTH switches on: the `CARD_PAYMENTS_ENABLED` server
+setting (master safety, hosting dashboard only) AND the admin-panel
+toggle under **Settings** (migration `0027`, default off). Either
+off means manual-only and no card/Polar wording anywhere. After
+Polar review approval, set `CARD_PAYMENTS_ENABLED=true` in hosting
+settings, then turn the Settings toggle ON; no code change is
+needed. The toggle alone cannot enable card while the server
+setting is off, and the Settings page says so plainly.
 
 While card is off:
 
@@ -286,7 +292,7 @@ While card is off:
   non-PK visitor can never submit a PKR proof.
 
 Apply migrations `0023` (USD stated amount on payment proofs) and
-`0024` (checkout country on orders) and `0025` (admin order messages + refund-pending note) and `0026` (refund-pending amounts, stronger reference normalization, deduped duplicate-payment audit entries) with the rest of the migrations
+`0024` (checkout country on orders) and `0025` (admin order messages + refund-pending note) and `0026` (refund-pending amounts, stronger reference normalization, deduped duplicate-payment audit entries) and `0027` (store settings / admin card toggle) with the rest of the migrations
 before deploying this mode. One-click buyer message templates:
 cancelling templates only work through the Reject button (which
 cancels the order, rejects pending proofs, emails the buyer when
@@ -559,7 +565,7 @@ file mein zara si tabdeeli bhi pakri jati hai.
 **Restore (Allah na kare zaroorat pare to):**
 
 1. Naya fresh Supabase project banayein.
-2. Migrations `0001` se `0026` tak tartib se apply karein.
+2. Migrations `0001` se `0027` tak tartib se apply karein.
 3. Supabase Auth > Users mein apna admin user haath se banayein, phir
    SQL Editor mein us ki id `admin_users` mein dal dein.
 4. Pehle dry-run (kuch write nahi hota), phir asal restore:

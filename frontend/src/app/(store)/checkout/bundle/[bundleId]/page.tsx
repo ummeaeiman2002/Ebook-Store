@@ -27,7 +27,7 @@ import {
 } from '@/features/ebooks/price';
 import { resolveBundlePrice } from '@/features/bundles/price';
 import { getPublishedBundleById } from '@/backend/bundles/queries';
-import { isCardPaymentsEnabled } from '@/backend/config/env';
+import { isCardPaymentsEffectivelyEnabled } from '@/backend/settings/service';
 import { resolveStoreCurrency } from '@/backend/currency/resolver';
 import { buildLocalPriceDisplay } from '@/backend/currency/display';
 
@@ -170,7 +170,7 @@ export default async function BundleCheckoutPage({
               ))}
             </ul>
             <p className="text-xs text-muted-foreground">
-              {price.currency === 'USD' && isCardPaymentsEnabled()
+              {price.currency === 'USD' && (await isCardPaymentsEffectivelyEnabled())
                 ? 'After creating your order, you will pay securely by card. Your personalized downloads unlock as soon as the payment is confirmed (pre-order ebooks on their release dates).'
                 : price.currency === 'USD'
                   ? 'After creating your order, you will get bank transfer instructions. Send the USD amount by bank transfer, upload the screenshot, and the store owner will verify it before your downloads unlock (pre-order ebooks on their release dates).'

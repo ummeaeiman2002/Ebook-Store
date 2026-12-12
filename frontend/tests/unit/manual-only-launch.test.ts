@@ -228,6 +228,7 @@ describe('international manual payment (USD remittance)', () => {
       orders: [orderRow()],
       ebooks: [ebookRow()],
       manual_payment_submissions: [],
+      store_settings: [{ id: true, card_payments_enabled: true }],
     });
 
     const result = await submitManualPayment(client, input);
@@ -324,6 +325,7 @@ describe('international manual payment (USD remittance)', () => {
       orders: [orderRow()],
       ebooks: [ebookRow()],
       manual_payment_submissions: [],
+      store_settings: [{ id: true, card_payments_enabled: true }],
     });
 
     const result = await submitManualPayment(client, input);

@@ -48,6 +48,7 @@ export const BACKUP_TABLES = [
   'payment_webhook_events',
   'admin_users',
   'admin_audit_logs',
+  'store_settings',
 ];
 
 /** Storage buckets covered by the manifest / embedded files. */
