@@ -223,7 +223,7 @@ export async function unlockLibraryDownloadAction(
   if (!serviceClient) {
     return {
       status: 'error',
-      message: 'Download preparation is not configured.',
+      message: 'Downloads are temporarily unavailable. Please try again later, or contact support.',
     };
   }
 
@@ -321,7 +321,7 @@ export async function requestLibraryDownloadAction(
   if (!serviceClient || !sessionClient) {
     return {
       status: 'error',
-      message: 'Download preparation is not configured.',
+      message: 'Downloads are temporarily unavailable. Please try again later, or contact support.',
     };
   }
 

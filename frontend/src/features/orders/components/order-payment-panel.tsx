@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { formatStorePrice } from '@/features/ebooks/format';
+import { CopyValueButton } from './copy-value-button';
 import type { PublicManualPayment } from '@/backend/orders/queries';
 import type { ManualPaymentConfig, StoreCurrency } from '@/types/domain';
 
@@ -133,20 +134,38 @@ export function OrderPaymentPanel({
                   <dt>Account title</dt>
                   <dd className="text-right">{method.accountName}</dd>
                 </div>
-                <div className="flex justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                   <dt>Account number</dt>
-                  <dd className="text-right font-mono">{method.accountNumber}</dd>
+                  <dd className="flex min-w-0 flex-1 items-center justify-end gap-2">
+                    <span className="min-w-0 text-right font-mono break-all">
+                      {method.accountNumber}
+                    </span>
+                    <CopyValueButton
+                      value={method.accountNumber}
+                      label="account number"
+                    />
+                  </dd>
                 </div>
                 {method.iban && (
-                  <div className="flex justify-between gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                     <dt>IBAN</dt>
-                    <dd className="text-right font-mono">{method.iban}</dd>
+                    <dd className="flex min-w-0 flex-1 items-center justify-end gap-2">
+                      <span className="min-w-0 text-right font-mono break-all">
+                        {method.iban}
+                      </span>
+                      <CopyValueButton value={method.iban} label="IBAN" />
+                    </dd>
                   </div>
                 )}
                 {method.swift && (
-                  <div className="flex justify-between gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                     <dt>SWIFT</dt>
-                    <dd className="text-right font-mono">{method.swift}</dd>
+                    <dd className="flex min-w-0 flex-1 items-center justify-end gap-2">
+                      <span className="min-w-0 text-right font-mono break-all">
+                        {method.swift}
+                      </span>
+                      <CopyValueButton value={method.swift} label="SWIFT code" />
+                    </dd>
                   </div>
                 )}
               </dl>
@@ -204,13 +223,14 @@ export function OrderPaymentPanel({
             aria-invalid={Boolean(
               state.status === 'field-error' && state.fieldErrors.buyerEmail,
             )}
+            aria-describedby="buyerEmail-description"
           />
           {state.status === 'field-error' && state.fieldErrors.buyerEmail ? (
-            <p className="text-xs text-destructive">
+            <p id="buyerEmail-description" className="text-xs text-destructive">
               {state.fieldErrors.buyerEmail}
             </p>
           ) : (
-            <p className="text-xs text-muted-foreground">
+            <p id="buyerEmail-description" className="text-xs text-muted-foreground">
               Enter the email address you used at checkout. This confirms the
               order is yours.
             </p>
@@ -227,6 +247,11 @@ export function OrderPaymentPanel({
               state.status === 'field-error' &&
                 state.fieldErrors.paymentMethod,
             )}
+            aria-describedby={
+              state.status === 'field-error' && state.fieldErrors.paymentMethod
+                ? 'paymentMethod-description'
+                : undefined
+            }
           >
             {config.methods.map((method) => (
               <option key={method.id} value={method.id}>
@@ -235,7 +260,7 @@ export function OrderPaymentPanel({
             ))}
           </Select>
           {state.status === 'field-error' && state.fieldErrors.paymentMethod && (
-            <p className="text-xs text-destructive">
+            <p id="paymentMethod-description" className="text-xs text-destructive">
               {state.fieldErrors.paymentMethod}
             </p>
           )}
@@ -252,13 +277,14 @@ export function OrderPaymentPanel({
             aria-invalid={Boolean(
               state.status === 'field-error' && state.fieldErrors.reference,
             )}
+            aria-describedby="reference-description"
           />
           {state.status === 'field-error' && state.fieldErrors.reference ? (
-            <p className="text-xs text-destructive">
+            <p id="reference-description" className="text-xs text-destructive">
               {state.fieldErrors.reference}
             </p>
           ) : (
-            <p className="text-xs text-muted-foreground">
+            <p id="reference-description" className="text-xs text-muted-foreground">
               Copy the transaction ID from your bank or wallet receipt.
             </p>
           )}
@@ -278,14 +304,15 @@ export function OrderPaymentPanel({
               state.status === 'field-error' &&
                 state.fieldErrors.statedAmountPkr,
             )}
+            aria-describedby="statedAmountPkr-description"
           />
           {state.status === 'field-error' &&
           state.fieldErrors.statedAmountPkr ? (
-            <p className="text-xs text-destructive">
+            <p id="statedAmountPkr-description" className="text-xs text-destructive">
               {state.fieldErrors.statedAmountPkr}
             </p>
           ) : (
-            <p className="text-xs text-muted-foreground">
+            <p id="statedAmountPkr-description" className="text-xs text-muted-foreground">
               Enter the exact amount you sent, in rupees.
             </p>
           )}
@@ -302,13 +329,14 @@ export function OrderPaymentPanel({
             aria-invalid={Boolean(
               state.status === 'field-error' && state.fieldErrors.screenshot,
             )}
+            aria-describedby="screenshot-description"
           />
           {state.status === 'field-error' && state.fieldErrors.screenshot ? (
-            <p className="text-xs text-destructive">
+            <p id="screenshot-description" className="text-xs text-destructive">
               {state.fieldErrors.screenshot}
             </p>
           ) : (
-            <p className="text-xs text-muted-foreground">
+            <p id="screenshot-description" className="text-xs text-muted-foreground">
               After sending the payment from your bank or wallet app, upload
               the payment screenshot here. JPG, PNG, or WebP, up to 5 MB.
               Only the store owner can see it.
@@ -326,9 +354,14 @@ export function OrderPaymentPanel({
             aria-invalid={Boolean(
               state.status === 'field-error' && state.fieldErrors.note,
             )}
+            aria-describedby={
+              state.status === 'field-error' && state.fieldErrors.note
+                ? 'note-description'
+                : undefined
+            }
           />
           {state.status === 'field-error' && state.fieldErrors.note && (
-            <p className="text-xs text-destructive">{state.fieldErrors.note}</p>
+            <p id="note-description" className="text-xs text-destructive">{state.fieldErrors.note}</p>
           )}
         </div>
 

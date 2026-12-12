@@ -74,7 +74,7 @@ export async function prepareDeliveryAction(
   const lookup = await getOrderByNumber(orderNumber);
 
   if (lookup.status === 'unconfigured') {
-    return { status: 'error', message: 'The store is not configured.' };
+    return { status: 'error', message: 'This is temporarily unavailable. Please try again later, or contact support if the problem continues.' };
   }
 
   if (lookup.status !== 'ok') {
@@ -128,7 +128,7 @@ export async function prepareDeliveryAction(
   if (!supabase) {
     return {
       status: 'error',
-      message: 'Download preparation is not configured.',
+      message: 'Downloads are temporarily unavailable. Please try again later, or contact support.',
     };
   }
 

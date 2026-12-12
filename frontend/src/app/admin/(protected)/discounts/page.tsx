@@ -29,7 +29,7 @@ export const metadata: Metadata = {
 export default async function AdminDiscountsPage() {
   const supabase = createSupabaseServiceRoleClient();
 
-  const [codes, ebookResult] = supabase
+  const [codesResult, ebookResult] = supabase
     ? await Promise.all([
         listDiscountCodes(supabase),
         supabase
@@ -37,7 +37,10 @@ export default async function AdminDiscountsPage() {
           .select('id,title')
           .order('title', { ascending: true }),
       ])
-    : [[], { data: [] }];
+    : [{ status: 'error' as const }, { data: [], error: null }];
+  const codes = codesResult.status === 'ok' ? codesResult.codes : [];
+  const loadFailed =
+    codesResult.status === 'error' || Boolean(ebookResult.error);
 
   const ebooks = (ebookResult.data ?? []) as { id: string; title: string }[];
   const ebookTitle = new Map(ebooks.map((ebook) => [ebook.id, ebook.title]));
@@ -71,9 +74,11 @@ export default async function AdminDiscountsPage() {
         <CardHeader>
           <CardTitle>Your codes</CardTitle>
           <CardDescription>
-            {codes.length === 0
-              ? 'No discount codes yet.'
-              : `${codes.length} code${codes.length === 1 ? '' : 's'}`}
+            {loadFailed
+              ? 'Could not load discount codes. This is a database error, not an empty list — please refresh, and check the server logs if it continues.'
+              : codes.length === 0
+                ? 'No discount codes yet.'
+                : `${codes.length} code${codes.length === 1 ? '' : 's'}`}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">

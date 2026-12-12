@@ -322,9 +322,13 @@ export async function reserveDiscountUse(
   return data === true ? 'reserved' : 'refused';
 }
 
+export type DiscountListResult =
+  | { status: 'ok'; codes: DiscountCode[] }
+  | { status: 'error' };
+
 export async function listDiscountCodes(
   supabase: SupabaseClient,
-): Promise<DiscountCode[]> {
+): Promise<DiscountListResult> {
   const { data, error } = await supabase
     .from('discount_codes')
     .select(DISCOUNT_FIELDS)
@@ -332,10 +336,10 @@ export async function listDiscountCodes(
 
   if (error) {
     logError('Discount list failed', { code: error.code });
-    return [];
+    return { status: 'error' };
   }
 
-  return (data ?? []) as DiscountCode[];
+  return { status: 'ok', codes: (data ?? []) as DiscountCode[] };
 }
 
 export type DiscountSaveResult =

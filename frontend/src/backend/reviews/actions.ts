@@ -64,7 +64,7 @@ export async function submitReviewAction(
 
   const supabase = createSupabaseServiceRoleClient();
   if (!supabase) {
-    return { status: 'error', message: 'Store is not configured.' };
+    return { status: 'error', message: 'This is temporarily unavailable. Please try again later, or contact support if the problem continues.' };
   }
 
   const result = await submitReview(supabase, { ...parsed.data, ebookId });

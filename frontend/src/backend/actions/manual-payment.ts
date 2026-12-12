@@ -142,7 +142,7 @@ export async function submitManualPaymentAction(
   if (!supabase) {
     return {
       status: 'error',
-      message: 'Payment is not configured. Please try again later.',
+      message: 'Payment is temporarily unavailable. Please try again later, or contact support.',
     };
   }
 
@@ -239,7 +239,7 @@ export async function submitManualPaymentAction(
       return {
         status: 'error',
         message:
-          'Manual payment is not configured for this order currency. Please contact the store owner.',
+          'This payment method is not available for your order. Please contact support for help.',
       };
     case 'geo-restricted':
       return {

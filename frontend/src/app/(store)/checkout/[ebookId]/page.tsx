@@ -14,6 +14,10 @@ import {
 } from '@/components/ui/card';
 import { CheckoutForm } from '@/components/checkout/checkout-form';
 import { SecurePaymentNote } from '@/components/checkout/secure-payment-note';
+import {
+  PKR_ONLY_UNAVAILABLE,
+  ProductUnavailable,
+} from '@/components/checkout/product-unavailable';
 import { EbookCover } from '@/features/ebooks/components/ebook-cover';
 import { formatStorePrice } from '@/features/ebooks/format';
 import { formatReleaseDate, resolveEbookPrice } from '@/features/ebooks/price';
@@ -45,7 +49,7 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
         <Card>
           <CardHeader>
             <CardTitle>Checkout unavailable</CardTitle>
-            <CardDescription>Set Supabase environment variables to enable checkout.</CardDescription>
+            <CardDescription>Checkout is temporarily unavailable. Please try again later, or contact support if the problem continues.</CardDescription>
           </CardHeader>
           <CardContent>
             <Button render={<Link href="/ebooks" />}>Back to catalog</Button>
@@ -114,7 +118,11 @@ export default async function CheckoutPage({ params }: CheckoutPageProps) {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <CheckoutForm ebookId={ebook.id} isPreorder={price.isPreorder} />
+            {pkrOnly ? (
+              <ProductUnavailable {...PKR_ONLY_UNAVAILABLE} />
+            ) : (
+              <CheckoutForm ebookId={ebook.id} isPreorder={price.isPreorder} />
+            )}
           </CardContent>
         </Card>
 

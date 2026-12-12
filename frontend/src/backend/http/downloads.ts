@@ -113,7 +113,7 @@ export async function POST(request: Request) {
   const supabase = createSupabaseServiceRoleClient();
 
   if (!supabase) {
-    return errorResponse('Store not configured.', 503);
+    return errorResponse('Downloads are temporarily unavailable. Please try again later.', 503);
   }
 
   const { data: link, error: linkError } = await supabase

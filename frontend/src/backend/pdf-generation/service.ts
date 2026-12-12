@@ -5,7 +5,7 @@ import { createHash } from 'crypto';
 import { logError } from '@/backend/lib/logger';
 import { createSupabaseServiceRoleClient } from '@/backend/supabase/service-role';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { personalizePdf } from './watermark';
+import { PdfTooManyPagesError, personalizePdf } from './watermark';
 
 const EBOOKS_BUCKET = 'ebooks';
 const PURCHASES_BUCKET = 'purchases';
@@ -26,6 +26,7 @@ export function buildWatermarkLines(
 export type GeneratePersonalizedPdfResult =
   | { status: 'ok'; path: string }
   | { status: 'missing-source' }
+  | { status: 'too-many-pages'; pageCount: number }
   | { status: 'error' };
 
 export async function generatePersonalizedPdf(args: {
@@ -89,7 +90,18 @@ export async function generatePersonalizedPdf(args: {
     }
 
     return { status: 'ok', path: destinationPath };
-  } catch {
+  } catch (error) {
+    if (error instanceof PdfTooManyPagesError) {
+      // Admin-visible: logged with the ebook id, the purchase is
+      // marked pdf_status=failed by the caller, and the admin reissue
+      // route returns this reason instead of a generic failure.
+      logError('PDF gen: source PDF exceeds page cap', {
+        ebookId: args.ebookId,
+        pageCount: error.pageCount,
+      });
+      return { status: 'too-many-pages', pageCount: error.pageCount };
+    }
+
     logError('PDF gen: unexpected error');
     return { status: 'error' };
   }

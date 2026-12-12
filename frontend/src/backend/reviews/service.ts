@@ -243,10 +243,14 @@ export type AdminReview = Review & {
   buyer_email: string | null;
 };
 
+export type AdminReviewListResult =
+  | { status: 'ok'; reviews: AdminReview[] }
+  | { status: 'error' };
+
 export async function listAdminReviews(
   supabase: SupabaseClient,
   status?: ReviewStatus,
-): Promise<AdminReview[]> {
+): Promise<AdminReviewListResult> {
   let query = supabase
     .from('reviews')
     .select(
@@ -263,10 +267,10 @@ export async function listAdminReviews(
 
   if (error) {
     logError('Admin reviews failed', { code: error.code });
-    return [];
+    return { status: 'error' };
   }
 
-  return ((data ?? []) as Record<string, unknown>[]).map((row) => ({
+  const reviews = ((data ?? []) as Record<string, unknown>[]).map((row) => ({
     ...(row as unknown as Review),
     ebook_title:
       (row.ebook as { title?: string } | null)?.title ?? null,
@@ -275,6 +279,8 @@ export async function listAdminReviews(
     buyer_email:
       (row.buyer as { email?: string } | null)?.email ?? null,
   }));
+
+  return { status: 'ok', reviews };
 }
 
 export async function setReviewStatus(

@@ -29,7 +29,7 @@ export function CurrencySwitcher({
               value={option}
               aria-pressed={active}
               className={cn(
-                "rounded-md px-2 py-1 text-xs font-semibold tracking-wide transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                "flex min-h-10 min-w-11 items-center justify-center rounded-md px-2.5 py-1 text-xs font-semibold tracking-wide transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                 active
                   ? "bg-secondary text-secondary-foreground"
                   : "text-muted-foreground hover:text-foreground",

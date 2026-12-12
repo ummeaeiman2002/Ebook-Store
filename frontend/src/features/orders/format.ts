@@ -39,3 +39,38 @@ export function formatOrderAmount(order: OrderAmountFields): string {
 
   return formatStorePrice(charge.currency, charge.amount);
 }
+
+/** Total-row label that matches the order state (never "paid" early). */
+export function orderTotalLabel(status: string): string {
+  switch (status) {
+    case "paid":
+      return "Total paid";
+    case "refunded":
+      return "Total refunded";
+    case "pending_payment":
+      return "Total due";
+    default:
+      return "Order total";
+  }
+}
+
+const karachiDateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+  timeZone: "Asia/Karachi",
+});
+
+/** "12 December 2026, 9:15 pm (Pakistan time)" — store-local time. */
+export function formatKarachiDateTime(value: string | Date): string {
+  const date = value instanceof Date ? value : new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Unknown date";
+  }
+
+  return `${karachiDateTimeFormatter.format(date)} (Pakistan time)`;
+}

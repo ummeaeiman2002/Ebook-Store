@@ -1,3 +1,5 @@
+import { createHash } from 'crypto';
+
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
@@ -73,7 +75,7 @@ export async function handleEbookSampleRequest(
   const supabase = deps.createClient();
 
   if (!supabase) {
-    return errorResponse('Store not configured.', 503);
+    return errorResponse('The free sample is temporarily unavailable. Please try again later.', 503);
   }
 
   const result: EbookSampleResult = await deps.getSample(
@@ -89,6 +91,26 @@ export async function handleEbookSampleRequest(
     return errorResponse('Could not prepare the free sample.', 500);
   }
 
+  // The sample is free/public content (opening pages only, sample
+  // watermark), so it may be cached publicly. The ETag is a hash of
+  // the exact bytes: a re-uploaded source PDF produces new bytes and
+  // therefore a new ETag, and the short max-age bounds staleness at
+  // this URL. Rate limiting above still applies to every request.
+  const etag = `"${createHash('sha256').update(result.bytes).digest('hex').slice(0, 32)}"`;
+  const cacheControl =
+    'public, max-age=3600, stale-while-revalidate=86400';
+
+  if (request.headers.get('if-none-match') === etag) {
+    return new NextResponse(null, {
+      status: 304,
+      headers: {
+        ETag: etag,
+        'Cache-Control': cacheControl,
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  }
+
   // The filename is built from the validated slug, so it is safe to
   // place in the header unquoted-escaped.
   const body = new Blob([result.bytes as BlobPart], {
@@ -101,7 +123,8 @@ export async function handleEbookSampleRequest(
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="${result.filename}"`,
       'Content-Length': String(result.bytes.byteLength),
-      'Cache-Control': 'private, no-store',
+      'Cache-Control': cacheControl,
+      ETag: etag,
       'X-Content-Type-Options': 'nosniff',
     },
   });

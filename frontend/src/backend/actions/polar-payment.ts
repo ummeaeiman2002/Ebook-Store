@@ -57,7 +57,7 @@ export async function startPolarPaymentAction(
   if (!supabase) {
     return {
       status: 'error',
-      message: 'Payment is not configured. Please try again later.',
+      message: 'Card payment is temporarily unavailable. Please try again later, or contact support.',
     };
   }
 

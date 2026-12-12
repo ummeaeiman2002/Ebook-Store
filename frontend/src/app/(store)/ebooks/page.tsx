@@ -21,6 +21,8 @@ import { getRatingSummaries } from "@/backend/reviews/service";
 import { createSupabaseServerClient } from "@/backend/supabase/server";
 import { resolveStoreCurrency } from "@/backend/currency/resolver";
 import { buildLocalPriceDisplay } from "@/backend/currency/display";
+import { resolveEbookPrice } from "@/features/ebooks/price";
+import { resolveBundlePrice } from "@/features/bundles/price";
 
 export const metadata: Metadata = {
   title: "Ebooks",
@@ -40,13 +42,16 @@ export default async function EbooksPage({ searchParams }: EbooksPageProps) {
   ]);
 
   const bundleCards = await Promise.all(
-    bundles.map(async (bundle) => ({
-      bundle,
-      localPrice:
-        currency === "USD" && bundle.price_usd_cents !== null
-          ? await buildLocalPriceDisplay(bundle.price_usd_cents, country)
-          : null,
-    })),
+    bundles.map(async (bundle) => {
+      const price = resolveBundlePrice(bundle, bundle.items, currency);
+      return {
+        bundle,
+        localPrice:
+          price.currency === "USD"
+            ? await buildLocalPriceDisplay(price.amount, country)
+            : null,
+      };
+    }),
   );
 
   const ratingClient =
@@ -62,14 +67,20 @@ export default async function EbooksPage({ searchParams }: EbooksPageProps) {
   const catalogCards =
     result.status === "ok"
       ? await Promise.all(
-          result.ebooks.map(async (ebook) => ({
-            ebook,
-            localPrice:
-              currency === "USD" && ebook.price_usd_cents !== null
-                ? await buildLocalPriceDisplay(ebook.price_usd_cents, country)
-                : null,
-            rating: ratings.get(ebook.id) ?? null,
-          })),
+          result.ebooks.map(async (ebook) => {
+            // Resolve first (pre-order price while in the window), then
+            // convert that amount: converting the regular price would
+            // show a local price higher than what checkout charges.
+            const price = resolveEbookPrice(ebook, currency);
+            return {
+              ebook,
+              localPrice:
+                price.currency === "USD"
+                  ? await buildLocalPriceDisplay(price.amount, country)
+                  : null,
+              rating: ratings.get(ebook.id) ?? null,
+            };
+          }),
         )
       : [];
 
@@ -105,9 +116,9 @@ export default async function EbooksPage({ searchParams }: EbooksPageProps) {
             <span className="mb-2 flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
               <BookOpen className="size-5" aria-hidden="true" />
             </span>
-            <CardTitle>The catalog is being set up</CardTitle>
+            <CardTitle>The catalog is temporarily unavailable</CardTitle>
             <CardDescription>
-              Published ebooks will appear here once the store is connected.
+              Please try again later, or contact support if the problem continues.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -176,7 +187,16 @@ export default async function EbooksPage({ searchParams }: EbooksPageProps) {
                 ebook={ebook}
                 currency={currency}
                 localPrice={localPrice}
-                priority={index < 3}
+                priority={
+                  index <
+                  Math.max(
+                    0,
+                    3 -
+                      (result.page === 1
+                        ? Math.min(bundleCards.length, 3)
+                        : 0),
+                  )
+                }
                 rating={rating}
               />
             ))}

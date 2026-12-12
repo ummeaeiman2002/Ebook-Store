@@ -188,7 +188,7 @@ export async function createOrderAction(
 
   const supabase = createSupabaseServiceRoleClient();
   if (!supabase) {
-    return { status: 'error', message: 'Store is not configured.' };
+    return { status: 'error', message: 'This is temporarily unavailable. Please try again later, or contact support if the problem continues.' };
   }
 
   // Currency is resolved server-side and never taken from the client form.
@@ -242,7 +242,7 @@ export async function createBundleOrderAction(
 
   const supabase = createSupabaseServiceRoleClient();
   if (!supabase) {
-    return { status: 'error', message: 'Store is not configured.' };
+    return { status: 'error', message: 'This is temporarily unavailable. Please try again later, or contact support if the problem continues.' };
   }
 
   const { currency, country } = await resolveStoreCurrency();
@@ -319,7 +319,7 @@ export async function validateDiscountAction(
 
   const supabase = createSupabaseServiceRoleClient();
   if (!supabase) {
-    return { status: 'error', message: 'Store is not configured.' };
+    return { status: 'error', message: 'This is temporarily unavailable. Please try again later, or contact support if the problem continues.' };
   }
 
   const { currency } = await resolveStoreCurrency();

@@ -46,7 +46,10 @@ export default async function AdminReviewsPage({
   const params = await searchParams;
   const activeStatus = parseStatus(params.status);
   const supabase = createSupabaseServiceRoleClient();
-  const reviews = supabase ? await listAdminReviews(supabase, activeStatus) : [];
+  const reviewsResult = supabase
+    ? await listAdminReviews(supabase, activeStatus)
+    : { status: 'error' as const };
+  const reviews = reviewsResult.status === 'ok' ? reviewsResult.reviews : [];
 
   return (
     <main className="space-y-6">
@@ -76,7 +79,17 @@ export default async function AdminReviewsPage({
         })}
       </div>
 
-      {reviews.length === 0 ? (
+      {reviewsResult.status === 'error' ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Could not load reviews</CardTitle>
+            <CardDescription>
+              This is a database error, not an empty list. Please refresh,
+              and check the server logs if it continues.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      ) : reviews.length === 0 ? (
         <Card>
           <CardHeader>
             <CardTitle>No reviews here</CardTitle>

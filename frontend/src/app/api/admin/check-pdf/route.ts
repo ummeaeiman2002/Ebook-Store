@@ -6,6 +6,7 @@ import { checkPdf } from '@/backend/pdf-check/service';
 import { rateLimit } from '@/backend/rate-limit/memory';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 

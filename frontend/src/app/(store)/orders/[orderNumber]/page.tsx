@@ -26,7 +26,12 @@ import {
   canUseManualPayments,
   detectRequestCountry,
 } from '@/backend/currency/resolver';
-import { formatOrderAmount, orderChargeAmount } from '@/features/orders/format';
+import {
+  formatKarachiDateTime,
+  formatOrderAmount,
+  orderChargeAmount,
+  orderTotalLabel,
+} from '@/features/orders/format';
 import {
   maskBuyerEmail,
   maskBuyerMobile,
@@ -42,6 +47,10 @@ import { PolarPaymentPanel } from '@/features/orders/components/polar-payment-pa
 type OrderPageProps = {
   params: Promise<{ orderNumber: string }>;
 };
+
+// Unlocking an ebook runs personalized PDF generation in a server
+// action on this page; give it room beyond the default timeout.
+export const maxDuration = 60;
 
 export const metadata: Metadata = {
   title: 'Order',
@@ -119,8 +128,8 @@ export default async function OrderPage({ params }: OrderPageProps) {
       <main id="main-content" className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6">
         <Card>
           <CardHeader>
-            <CardTitle>Store not configured</CardTitle>
-            <CardDescription>Set Supabase environment variables.</CardDescription>
+            <CardTitle>Order page temporarily unavailable</CardTitle>
+            <CardDescription>Please try again later, or contact support if the problem continues.</CardDescription>
           </CardHeader>
           <CardContent>
             <Button render={<Link href="/ebooks" />}>Back to catalog</Button>
@@ -187,12 +196,12 @@ export default async function OrderPage({ params }: OrderPageProps) {
       <div className="space-y-6">
         <div className="space-y-2">
           <h1 className="text-3xl font-semibold tracking-tight">Order {order.order_number}</h1>
-          <p className="text-sm text-muted-foreground">Created {new Date(order.created_at).toLocaleString()}</p>
+          <p className="text-sm text-muted-foreground">Ordered on {formatKarachiDateTime(order.created_at)}</p>
           {order.status === 'pending_payment' && (
             <p className="text-sm text-muted-foreground">
               {paymentExpired
                 ? 'This order has expired because it was not paid within 7 days. Please place a new order. If you already sent a payment, contact the store owner with your transaction ID.'
-                : `Please pay by ${paymentDeadline.toLocaleString()} (within 7 days of ordering). After that this order expires and you will need to place a new one.`}
+                : `Please pay by ${formatKarachiDateTime(paymentDeadline)} (within 7 days of ordering). After that this order expires and you will need to place a new one.`}
             </p>
           )}
         </div>
@@ -488,7 +497,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
                   </dd>
                 </div>
                 <div className="flex justify-between font-medium text-foreground">
-                  <dt>Total paid</dt>
+                  <dt>{orderTotalLabel(order.status)}</dt>
                   <dd>{formatOrderAmount(order)}</dd>
                 </div>
               </dl>

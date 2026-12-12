@@ -287,10 +287,35 @@ describe('sample route handler', () => {
     expect(response.headers.get('content-disposition')).toBe(
       'inline; filename="haraa-junoon-sample.pdf"',
     );
-    expect(response.headers.get('cache-control')).toContain('no-store');
+    // Free/public sample: publicly cacheable with an ETag.
+    expect(response.headers.get('cache-control')).toContain('public');
+    expect(response.headers.get('cache-control')).toContain('max-age=');
+    expect(response.headers.get('etag')).toMatch(/^"[0-9a-f]{32}"$/);
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(
       new Uint8Array([37, 80, 68, 70]),
     );
+  });
+
+  it('answers If-None-Match with 304 and no body', async () => {
+    const first = await handleEbookSampleRequest(
+      requestWithIp('203.0.113.20'),
+      EBOOK_ID,
+      depsReturning('ok'),
+    );
+    const etag = first.headers.get('etag');
+    expect(etag).toBeTruthy();
+
+    const second = await handleEbookSampleRequest(
+      new Request(`http://localhost/api/ebooks/${EBOOK_ID}/sample`, {
+        headers: { 'x-real-ip': '203.0.113.21', 'if-none-match': etag ?? '' },
+      }),
+      EBOOK_ID,
+      depsReturning('ok'),
+    );
+
+    expect(second.status).toBe(304);
+    expect(second.headers.get('etag')).toBe(etag);
+    expect(await second.text()).toBe('');
   });
 
   it('returns 404 for unavailable and malformed ebook ids', async () => {

@@ -13,9 +13,18 @@ import {
 } from '@/components/ui/card';
 import { CheckoutForm } from '@/components/checkout/checkout-form';
 import { SecurePaymentNote } from '@/components/checkout/secure-payment-note';
+import {
+  BUNDLE_UNAVAILABLE,
+  PKR_ONLY_UNAVAILABLE,
+  ProductUnavailable,
+} from '@/components/checkout/product-unavailable';
 import { EbookCover } from '@/features/ebooks/components/ebook-cover';
 import { formatStorePrice } from '@/features/ebooks/format';
-import { formatReleaseDate, isEbookPreorder } from '@/features/ebooks/price';
+import {
+  formatReleaseDate,
+  isEbookPreorder,
+  resolveEbookPrice,
+} from '@/features/ebooks/price';
 import { resolveBundlePrice } from '@/features/bundles/price';
 import { getPublishedBundleById } from '@/backend/bundles/queries';
 import { resolveStoreCurrency } from '@/backend/currency/resolver';
@@ -40,9 +49,11 @@ export default async function BundleCheckoutPage({
     getPublishedBundleById(bundleId),
   ]);
 
-  if (!bundle || bundle.items.length < 2) {
+  if (!bundle) {
     notFound();
   }
+
+  const bundleUnavailable = !bundle.isComplete || bundle.items.length < 2;
 
   const price = resolveBundlePrice(bundle, bundle.items, currency);
   const localPrice =
@@ -78,7 +89,13 @@ export default async function BundleCheckoutPage({
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <CheckoutForm bundleId={bundle.id} isPreorder={hasPreorderItem} />
+            {bundleUnavailable ? (
+              <ProductUnavailable {...BUNDLE_UNAVAILABLE} />
+            ) : pkrOnly ? (
+              <ProductUnavailable {...PKR_ONLY_UNAVAILABLE} />
+            ) : (
+              <CheckoutForm bundleId={bundle.id} isPreorder={hasPreorderItem} />
+            )}
           </CardContent>
         </Card>
 
@@ -137,7 +154,16 @@ export default async function BundleCheckoutPage({
                     ) : null}
                   </span>
                   <span className="text-muted-foreground">
-                    {formatStorePrice('PKR', item.price_pkr)}
+                    {(() => {
+                      const itemPrice = resolveEbookPrice(
+                        item,
+                        price.currency,
+                      );
+                      return formatStorePrice(
+                        itemPrice.currency,
+                        itemPrice.amount,
+                      );
+                    })()}
                   </span>
                 </li>
               ))}

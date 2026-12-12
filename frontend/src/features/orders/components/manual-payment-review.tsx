@@ -10,6 +10,7 @@ import {
 } from '@/backend/actions/admin-payment';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 
 const initialState: ReviewPaymentState = { status: 'idle' };
@@ -85,13 +86,25 @@ export function ManualPaymentReview({
       <form action={rejectAction} className="space-y-2">
         <input type="hidden" name="submissionId" value={submissionId} />
         <input type="hidden" name="orderId" value={orderId} />
+        <Label htmlFor={`reject-reason-${submissionId}`}>
+          Reason for rejecting this proof
+        </Label>
         <Textarea
+          id={`reject-reason-${submissionId}`}
           name="reason"
           required
           maxLength={500}
           rows={2}
+          aria-describedby={`reject-reason-hint-${submissionId}`}
           placeholder="Reason shown to the buyer, e.g. transaction ID not found."
         />
+        <p
+          id={`reject-reason-hint-${submissionId}`}
+          className="text-xs text-muted-foreground"
+        >
+          This reason is shown to the buyer so they can fix and resubmit
+          their payment proof.
+        </p>
         <Button
           type="submit"
           size="sm"

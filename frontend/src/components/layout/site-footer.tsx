@@ -49,12 +49,12 @@ export function SiteFooter() {
             </p>
           </div>
 
-          <nav aria-label="Footer navigation" className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+          <nav aria-label="Footer navigation" className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
             {links.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
-                className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+                className="inline-flex min-h-10 items-center text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
               >
                 {link.label}
               </Link>

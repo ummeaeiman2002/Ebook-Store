@@ -26,6 +26,10 @@ import { LibraryItemActions } from '@/features/library/components/library-item-a
 import { ORDER_STATUS_LABELS } from '@/features/orders/constants';
 import type { OrderStatus } from '@/types/domain';
 
+// Unlocking an ebook runs personalized PDF generation in a server
+// action on this page; give it room beyond the default timeout.
+export const maxDuration = 60;
+
 export const metadata: Metadata = {
   title: 'My Library',
   robots: { index: false, follow: false },

@@ -20,6 +20,10 @@ import {
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { SecurePaymentNote } from "@/components/checkout/secure-payment-note";
+import {
+  PKR_ONLY_UNAVAILABLE,
+  ProductUnavailable,
+} from "@/components/checkout/product-unavailable";
 import { EbookCover } from "@/features/ebooks/components/ebook-cover";
 import { ReleaseCountdown } from "@/features/ebooks/components/release-countdown";
 import { formatStorePrice } from "@/features/ebooks/format";
@@ -36,6 +40,12 @@ import { formatDate } from "@/features/ebooks/format";
 import { resolveStoreCurrency } from "@/backend/currency/resolver";
 import { buildLocalPriceDisplay } from "@/backend/currency/display";
 import { slugSchema } from "@/backend/ebooks/validation";
+import { getPublicCoverUrl } from "@/lib/supabase/storage";
+import {
+  buildProductJsonLd,
+  buildProductMetadata,
+  serializeJsonLd,
+} from "@/lib/seo";
 
 type EbookDetailPageProps = {
   params: Promise<{ slug: string }>;
@@ -57,12 +67,15 @@ export async function generateMetadata({
     return { title: "Ebook not found" };
   }
 
-  return {
-    title: ebook.title,
-    description:
-      ebook.description.slice(0, 160) ||
-      `Buy ${ebook.title} from the ebook store.`,
-  };
+  return buildProductMetadata({
+    name: ebook.title,
+    description: ebook.description,
+    path: `/ebooks/${ebook.slug}`,
+    imageUrl: getPublicCoverUrl(ebook.cover_path),
+    priceAmount: ebook.price_usd_cents ?? ebook.price_pkr,
+    priceCurrency: ebook.price_usd_cents !== null ? "USD" : "PKR",
+    available: true,
+  });
 }
 
 export default async function EbookDetailPage({
@@ -100,8 +113,22 @@ export default async function EbookDetailPage({
     : [[], new Map()];
   const rating = ratingSummaries.get(ebook.id) ?? null;
 
+  const jsonLd = buildProductJsonLd({
+    name: ebook.title,
+    description: ebook.description,
+    path: `/ebooks/${ebook.slug}`,
+    imageUrl: getPublicCoverUrl(ebook.cover_path),
+    priceAmount: price.amount,
+    priceCurrency: price.currency,
+    available: !pkrOnly,
+  });
+
   return (
     <main id="main-content" className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
+      />
       <nav
         aria-label="Breadcrumb"
         className="mb-6 flex items-center gap-1.5 text-sm text-muted-foreground"
@@ -207,15 +234,23 @@ export default async function EbookDetailPage({
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <Button
-                size="lg"
-                className="w-full"
-                render={<Link href={`/checkout/${ebook.id}`} />}
-              >
-                {price.isPreorder ? "Pre-Order Now" : "Continue to checkout"}
-              </Button>
+              {pkrOnly ? (
+                <ProductUnavailable {...PKR_ONLY_UNAVAILABLE} />
+              ) : (
+                <>
+                  <Button
+                    size="lg"
+                    className="w-full"
+                    render={<Link href={`/checkout/${ebook.id}`} />}
+                  >
+                    {price.isPreorder
+                      ? "Pre-Order Now"
+                      : "Continue to checkout"}
+                  </Button>
 
-              <SecurePaymentNote currency={price.currency} />
+                  <SecurePaymentNote currency={price.currency} />
+                </>
+              )}
 
               {ebook.sample_available ? (
                 <Button

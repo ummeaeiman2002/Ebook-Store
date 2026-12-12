@@ -21,6 +21,11 @@ import {
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { SecurePaymentNote } from "@/components/checkout/secure-payment-note";
+import {
+  BUNDLE_UNAVAILABLE,
+  PKR_ONLY_UNAVAILABLE,
+  ProductUnavailable,
+} from "@/components/checkout/product-unavailable";
 import { EbookCover } from "@/features/ebooks/components/ebook-cover";
 import { ReleaseCountdown } from "@/features/ebooks/components/release-countdown";
 import { formatStorePrice } from "@/features/ebooks/format";
@@ -30,6 +35,12 @@ import { getPublishedBundleBySlug } from "@/backend/bundles/queries";
 import { resolveStoreCurrency } from "@/backend/currency/resolver";
 import { buildLocalPriceDisplay } from "@/backend/currency/display";
 import { slugSchema } from "@/backend/ebooks/validation";
+import { getPublicCoverUrl } from "@/lib/supabase/storage";
+import {
+  buildProductJsonLd,
+  buildProductMetadata,
+  serializeJsonLd,
+} from "@/lib/seo";
 
 type BundleDetailPageProps = {
   params: Promise<{ slug: string }>;
@@ -51,12 +62,17 @@ export async function generateMetadata({
     return { title: "Bundle not found" };
   }
 
-  return {
-    title: bundle.name,
-    description:
-      bundle.description.slice(0, 160) ||
-      `Buy the ${bundle.name} bundle from the ebook store.`,
-  };
+  return buildProductMetadata({
+    name: bundle.name,
+    description: bundle.description,
+    path: `/bundles/${bundle.slug}`,
+    imageUrl: getPublicCoverUrl(
+      bundle.cover_path ?? bundle.items[0]?.cover_path ?? null,
+    ),
+    priceAmount: bundle.price_usd_cents ?? bundle.price_pkr,
+    priceCurrency: bundle.price_usd_cents !== null ? "USD" : "PKR",
+    available: bundle.isComplete && bundle.items.length >= 2,
+  });
 }
 
 export default async function BundleDetailPage({
@@ -74,9 +90,14 @@ export default async function BundleDetailPage({
     getPublishedBundleBySlug(parsedSlug.data),
   ]);
 
-  if (!bundle || bundle.items.length < 2) {
+  if (!bundle) {
     notFound();
   }
+
+  // A bundle with an archived/unpublished ebook (or fewer than two
+  // published ebooks left) is rejected at order creation, so show an
+  // unavailable state instead of a checkout button that would fail.
+  const bundleUnavailable = !bundle.isComplete || bundle.items.length < 2;
 
   const price = resolveBundlePrice(bundle, bundle.items, currency);
   const localPrice =
@@ -87,8 +108,22 @@ export default async function BundleDetailPage({
   const coverPath = bundle.cover_path ?? bundle.items[0]?.cover_path ?? null;
   const hasPreorderItem = bundle.items.some((item) => isEbookPreorder(item));
 
+  const jsonLd = buildProductJsonLd({
+    name: bundle.name,
+    description: bundle.description,
+    path: `/bundles/${bundle.slug}`,
+    imageUrl: getPublicCoverUrl(coverPath),
+    priceAmount: price.amount,
+    priceCurrency: price.currency,
+    available: !bundleUnavailable && !pkrOnly,
+  });
+
   return (
     <main id="main-content" className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
+      />
       <nav
         aria-label="Breadcrumb"
         className="mb-6 flex items-center gap-1.5 text-sm text-muted-foreground"
@@ -264,15 +299,23 @@ export default async function BundleDetailPage({
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <Button
-                size="lg"
-                className="w-full"
-                render={<Link href={`/checkout/bundle/${bundle.id}`} />}
-              >
-                Continue to checkout
-              </Button>
+              {bundleUnavailable ? (
+                <ProductUnavailable {...BUNDLE_UNAVAILABLE} />
+              ) : pkrOnly ? (
+                <ProductUnavailable {...PKR_ONLY_UNAVAILABLE} />
+              ) : (
+                <>
+                  <Button
+                    size="lg"
+                    className="w-full"
+                    render={<Link href={`/checkout/bundle/${bundle.id}`} />}
+                  >
+                    Continue to checkout
+                  </Button>
 
-              <SecurePaymentNote currency={price.currency} />
+                  <SecurePaymentNote currency={price.currency} />
+                </>
+              )}
 
               <ul className="space-y-2 text-xs text-muted-foreground">
                 <li className="flex items-start gap-2">

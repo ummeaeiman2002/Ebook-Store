@@ -10,7 +10,12 @@ import {
   type PDFPage,
 } from 'pdf-lib';
 
-import { SAMPLE_FOOTER_WARNING, SAMPLE_WATERMARK_LINES, WATERMARK_WARNING } from './constants';
+import {
+  MAX_PERSONALIZED_PDF_PAGES,
+  SAMPLE_FOOTER_WARNING,
+  SAMPLE_WATERMARK_LINES,
+  WATERMARK_WARNING,
+} from './constants';
 
 /**
  * pdf-lib standard fonts only encode WinAnsi characters; drawText
@@ -347,6 +352,18 @@ export async function applyWatermark(
   return pdfDoc.save();
 }
 
+export class PdfTooManyPagesError extends Error {
+  readonly pageCount: number;
+
+  constructor(pageCount: number) {
+    super(
+      `PDF has ${pageCount} pages; personalized generation supports at most ${MAX_PERSONALIZED_PDF_PAGES} pages. Split or compress the source PDF and re-upload it.`,
+    );
+    this.name = 'PdfTooManyPagesError';
+    this.pageCount = pageCount;
+  }
+}
+
 export async function personalizePdf(
   inputPdfBytes: Uint8Array,
   args: {
@@ -355,6 +372,11 @@ export async function personalizePdf(
   },
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.load(inputPdfBytes);
+  const pageCount = pdfDoc.getPageCount();
+
+  if (pageCount > MAX_PERSONALIZED_PDF_PAGES) {
+    throw new PdfTooManyPagesError(pageCount);
+  }
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 

@@ -208,7 +208,9 @@ export async function POST(request: Request) {
           error:
             generated.status === 'missing-source'
               ? 'This ebook file is not available.'
-              : 'Could not prepare the personalized PDF.',
+              : generated.status === 'too-many-pages'
+                ? `This ebook PDF has ${generated.pageCount} pages, over the 2000-page limit for personalized generation. Split or compress it and re-upload.`
+                : 'Could not prepare the personalized PDF.',
         },
         { status: 500 },
       );

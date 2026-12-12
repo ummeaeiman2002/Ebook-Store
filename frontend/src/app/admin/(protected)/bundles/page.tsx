@@ -22,7 +22,10 @@ export const metadata: Metadata = {
 
 export default async function AdminBundlesPage() {
   const supabase = createSupabaseServiceRoleClient();
-  const bundles = supabase ? await listAdminBundles(supabase) : [];
+  const bundlesResult = supabase
+    ? await listAdminBundles(supabase)
+    : { status: 'error' as const };
+  const bundles = bundlesResult.status === 'ok' ? bundlesResult.bundles : [];
 
   return (
     <main className="space-y-6">
@@ -45,9 +48,11 @@ export default async function AdminBundlesPage() {
         <CardHeader>
           <CardTitle>Your bundles</CardTitle>
           <CardDescription>
-            {bundles.length === 0
-              ? 'No bundles yet. Create your first bundle to offer readers a saving.'
-              : `${bundles.length} bundle${bundles.length === 1 ? '' : 's'}`}
+            {bundlesResult.status === 'error'
+              ? 'Could not load bundles. This is a database error, not an empty list — please refresh, and check the server logs if it continues.'
+              : bundles.length === 0
+                ? 'No bundles yet. Create your first bundle to offer readers a saving.'
+                : `${bundles.length} bundle${bundles.length === 1 ? '' : 's'}`}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">

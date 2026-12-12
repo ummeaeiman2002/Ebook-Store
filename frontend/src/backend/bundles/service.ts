@@ -165,9 +165,13 @@ function toAdminBundle(
   };
 }
 
+export type AdminBundleListResult =
+  | { status: 'ok'; bundles: AdminBundle[] }
+  | { status: 'error' };
+
 export async function listAdminBundles(
   supabase: SupabaseClient,
-): Promise<AdminBundle[]> {
+): Promise<AdminBundleListResult> {
   const { data, error } = await supabase
     .from('bundles')
     .select(BUNDLE_FIELDS)
@@ -175,7 +179,7 @@ export async function listAdminBundles(
 
   if (error) {
     logError('Bundle list failed', { code: error.code });
-    return [];
+    return { status: 'error' };
   }
 
   const bundles = (data ?? []) as Bundle[];
@@ -188,7 +192,10 @@ export async function listAdminBundles(
     [...new Set(rows.map((row) => row.ebook_id))],
   );
 
-  return bundles.map((bundle) => toAdminBundle(bundle, rows, options));
+  return {
+    status: 'ok',
+    bundles: bundles.map((bundle) => toAdminBundle(bundle, rows, options)),
+  };
 }
 
 export async function getAdminBundleById(

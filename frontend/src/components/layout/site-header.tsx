@@ -25,7 +25,7 @@ export function SiteHeader({ actions }: { actions?: React.ReactNode }) {
 
   return (
     <header className="sticky top-0 z-40 border-b-2 border-b-[#c9a227] bg-card/90 backdrop-blur">
-      <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+      <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
         <Link
           href="/"
           className="flex shrink-0 items-center gap-2 rounded-lg font-semibold tracking-tight outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -78,7 +78,14 @@ export function SiteHeader({ actions }: { actions?: React.ReactNode }) {
             <ShieldCheck aria-hidden="true" />
             Buyer protections
           </Button>
-          <Button size="sm" render={<Link href="/ebooks" />}>
+          {/* Hidden on small screens: the mobile nav below already
+              links to /ebooks, and logo + currency switcher + this
+              CTA overflow a ~320px viewport. */}
+          <Button
+            size="sm"
+            className="hidden sm:inline-flex"
+            render={<Link href="/ebooks" />}
+          >
             Browse ebooks
           </Button>
         </div>
