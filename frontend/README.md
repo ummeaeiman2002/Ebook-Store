@@ -168,11 +168,14 @@ be exposed with a `NEXT_PUBLIC_` prefix.
    - `supabase/migrations/0023_intl_manual_payments.sql`
    - `supabase/migrations/0024_checkout_country.sql`
    - `supabase/migrations/0025_admin_order_messages.sql`
+   - `supabase/migrations/0026_refund_pending_amounts.sql`
 
    Deploy order matters: apply migration `0021` BEFORE deploying the
    matching code — the app reads/writes its new columns and calls its
    RPCs, so code-first would break checkout/refunds. The same rule
-   applies to any future migration a release notes as required.
+   applies to `0026` (refund-pending amount columns are read/written
+   by the admin order screen and approval flow) and to any future
+   migration a release notes as required.
    `TRUSTED_EDGE` must also be set in production (see "Deployment
    notes"); without it Pakistan buyers lose PKR/JazzCash checkout.
 4. Create an admin user in Supabase Dashboard > Authentication > Users >
@@ -283,8 +286,15 @@ While card is off:
   non-PK visitor can never submit a PKR proof.
 
 Apply migrations `0023` (USD stated amount on payment proofs) and
-`0024` (checkout country on orders) and `0025` (admin order messages + refund-pending note) with the rest of the migrations
-before deploying this mode. The admin approval screen shows the
+`0024` (checkout country on orders) and `0025` (admin order messages + refund-pending note) and `0026` (refund-pending amounts, stronger reference normalization, deduped duplicate-payment audit entries) with the rest of the migrations
+before deploying this mode. One-click buyer message templates:
+cancelling templates only work through the Reject button (which
+cancels the order, rejects pending proofs, emails the buyer when
+Resend is configured, and records a refund-pending amount only when
+a proof exists or the admin confirms the buyer sent money);
+non-cancelling templates only send while payment is pending. The
+admin order page shows the refund-pending amount with a
+mark-returned button once the money has been sent back. The admin approval screen shows the
 order country, method, and expected vs stated amount, and warns
 with an extra confirmation checkbox when they mismatch (for
 example a USD order whose proof was paid in PKR in Pakistan).
@@ -549,7 +559,7 @@ file mein zara si tabdeeli bhi pakri jati hai.
 **Restore (Allah na kare zaroorat pare to):**
 
 1. Naya fresh Supabase project banayein.
-2. Migrations `0001` se `0025` tak tartib se apply karein.
+2. Migrations `0001` se `0026` tak tartib se apply karein.
 3. Supabase Auth > Users mein apna admin user haath se banayein, phir
    SQL Editor mein us ki id `admin_users` mein dal dein.
 4. Pehle dry-run (kuch write nahi hota), phir asal restore:

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  markRefundReturned,
   rejectOrderWithTemplate,
   sendAdminOrderMessage,
 } from '@/backend/orders/admin-messages';
@@ -33,6 +34,8 @@ function fakeSupabase(tables: Record<string, Row[]>) {
 
       const builder = {
         select: () => builder,
+        limit: () => builder,
+        order: () => builder,
         eq(column: string, value: unknown) {
           filters.push([column, value]);
           return builder;
@@ -50,13 +53,20 @@ function fakeSupabase(tables: Record<string, Row[]>) {
           }
           return { data: { ...row }, error: null };
         },
-        then(resolve: (v: { data: null; error: null }) => void) {
+        then(
+          resolve: (v: { data: Row[] | null; error: null }) => void,
+        ) {
           if (updateValues) {
             for (const row of rows.filter(matches)) {
               Object.assign(row, updateValues);
             }
+            resolve({ data: null, error: null });
+            return;
           }
-          resolve({ data: null, error: null });
+          resolve({
+            data: rows.filter(matches).map((row) => ({ ...row })),
+            error: null,
+          });
         },
       };
 
@@ -81,6 +91,8 @@ function orderRow(overrides: Row = {}): Row {
     admin_message: null,
     admin_message_at: null,
     refund_pending: false,
+    refund_pending_amount_pkr: null,
+    refund_pending_amount_usd_cents: null,
     ...overrides,
   };
 }
@@ -199,6 +211,9 @@ describe('rejectOrderWithTemplate', () => {
           order_id: ORDER_ID,
           status: 'pending_review',
           rejection_reason: null,
+          stated_amount_pkr: null,
+          stated_amount_usd_cents: 499,
+          submitted_at: '2026-12-12T00:00:00.000Z',
         },
       ],
     });
@@ -213,6 +228,7 @@ describe('rejectOrderWithTemplate', () => {
     expect(result.status).toBe('ok');
     expect(store.orders[0].status).toBe('cancelled');
     expect(store.orders[0].refund_pending).toBe(true);
+    expect(store.orders[0].refund_pending_amount_usd_cents).toBe(499);
     expect(store.orders[0].admin_message).toContain('cancelled');
     expect(store.manual_payment_submissions[0].status).toBe('rejected');
     expect(
@@ -237,9 +253,26 @@ describe('rejectOrderWithTemplate', () => {
     expect(store.orders[0].refund_pending).toBe(false);
   });
 
-  it('is idempotent for an already-cancelled order', async () => {
-    const { client } = fakeSupabase({
-      orders: [orderRow({ status: 'cancelled', refund_pending: true })],
+  it('reports already-cancelled distinctly and reconciles leftovers', async () => {
+    const { client, store } = fakeSupabase({
+      orders: [
+        orderRow({
+          status: 'cancelled',
+          refund_pending: false,
+          admin_message: null,
+        }),
+      ],
+      manual_payment_submissions: [
+        {
+          id: 'proof-1',
+          order_id: ORDER_ID,
+          status: 'pending_review',
+          rejection_reason: null,
+          stated_amount_pkr: null,
+          stated_amount_usd_cents: 499,
+          submitted_at: '2026-12-12T00:00:00.000Z',
+        },
+      ],
     });
 
     const result = await rejectOrderWithTemplate(client, {
@@ -249,6 +282,239 @@ describe('rejectOrderWithTemplate', () => {
       language: 'roman-urdu',
     });
 
+    expect(result.status).toBe('already-cancelled');
+    if (result.status === 'already-cancelled') {
+      expect(result.changed).toBe(true);
+      expect(result.refundPending).toBe(true);
+    }
+    expect(store.manual_payment_submissions[0].status).toBe('rejected');
+    expect(store.orders[0].admin_message).toContain('ES-ABC123');
+    expect(store.orders[0].refund_pending).toBe(true);
+    expect(store.orders[0].refund_pending_amount_usd_cents).toBe(499);
+
+    // Second retry changes nothing.
+    const again = await rejectOrderWithTemplate(client, {
+      orderId: ORDER_ID,
+      adminUserId: ADMIN_ID,
+      templateId: 'order-cancelled-refund',
+      language: 'roman-urdu',
+    });
+    expect(again.status).toBe('already-cancelled');
+    if (again.status === 'already-cancelled') {
+      expect(again.changed).toBe(false);
+    }
+  });
+
+  it('refuses non-cancelling templates for reject', async () => {
+    const { client, store } = fakeSupabase({ orders: [orderRow()] });
+
+    const result = await rejectOrderWithTemplate(client, {
+      orderId: ORDER_ID,
+      adminUserId: ADMIN_ID,
+      templateId: 'amount-mismatch',
+      language: 'en',
+    });
+
+    expect(result.status).toBe('not-cancel-template');
+    expect(store.orders[0].status).toBe('pending_payment');
+  });
+
+  it('sets no refund pending without proof evidence or admin confirmation', async () => {
+    const { client, store } = fakeSupabase({ orders: [orderRow()] });
+
+    const result = await rejectOrderWithTemplate(
+      client,
+      {
+        orderId: ORDER_ID,
+        adminUserId: ADMIN_ID,
+        templateId: 'order-cancelled-refund',
+        language: 'en',
+      },
+      { config: null },
+    );
+
     expect(result.status).toBe('ok');
+    if (result.status === 'ok') {
+      expect(result.refundPending).toBe(false);
+      expect(result.emailSent).toBe(false);
+      expect(result.emailConfigured).toBe(false);
+    }
+    expect(store.orders[0].status).toBe('cancelled');
+    expect(store.orders[0].refund_pending).toBe(false);
+  });
+
+  it('requires an amount when admin confirms money without proof evidence', async () => {
+    const { client, store } = fakeSupabase({ orders: [orderRow()] });
+
+    const missing = await rejectOrderWithTemplate(client, {
+      orderId: ORDER_ID,
+      adminUserId: ADMIN_ID,
+      templateId: 'order-cancelled-refund',
+      language: 'en',
+      buyerSentMoney: true,
+    });
+    expect(missing.status).toBe('refund-amount-required');
+    expect(store.orders[0].status).toBe('pending_payment');
+
+    const ok = await rejectOrderWithTemplate(
+      client,
+      {
+        orderId: ORDER_ID,
+        adminUserId: ADMIN_ID,
+        templateId: 'order-cancelled-refund',
+        language: 'en',
+        buyerSentMoney: true,
+        refundAmountUsdCents: 450,
+      },
+      { config: null },
+    );
+    expect(ok.status).toBe('ok');
+    expect(store.orders[0].refund_pending).toBe(true);
+    expect(store.orders[0].refund_pending_amount_usd_cents).toBe(450);
+  });
+
+  it('explicit no-money overrides proof evidence (fake screenshot)', async () => {
+    const { client, store } = fakeSupabase({
+      orders: [orderRow()],
+      manual_payment_submissions: [
+        {
+          id: 'proof-1',
+          order_id: ORDER_ID,
+          status: 'pending_review',
+          rejection_reason: null,
+          stated_amount_pkr: null,
+          stated_amount_usd_cents: 499,
+          submitted_at: '2026-12-12T00:00:00.000Z',
+        },
+      ],
+    });
+
+    const result = await rejectOrderWithTemplate(
+      client,
+      {
+        orderId: ORDER_ID,
+        adminUserId: ADMIN_ID,
+        templateId: 'order-cancelled-refund',
+        language: 'en',
+        buyerSentMoney: false,
+      },
+      { config: null },
+    );
+
+    expect(result.status).toBe('ok');
+    expect(store.orders[0].refund_pending).toBe(false);
+  });
+
+  it('emails the cancellation with an idempotency key when configured', async () => {
+    const { client } = fakeSupabase({ orders: [orderRow()] });
+    const fetchFn = vi.fn(
+      async (...args: [string, { headers: Record<string, string> }]) => {
+        void args;
+        return new Response('{}', { status: 200 });
+      },
+    );
+
+    const result = await rejectOrderWithTemplate(
+      client,
+      {
+        orderId: ORDER_ID,
+        adminUserId: ADMIN_ID,
+        templateId: 'order-cancelled-refund',
+        language: 'en',
+      },
+      {
+        config: { resendApiKey: 'test-key', from: 'Store <a@b.com>' },
+        fetchFn: fetchFn as never,
+      },
+    );
+
+    expect(result.status).toBe('ok');
+    if (result.status === 'ok') {
+      expect(result.emailSent).toBe(true);
+    }
+    expect(fetchFn).toHaveBeenCalledOnce();
+    expect(fetchFn.mock.calls[0][1].headers['Idempotency-Key']).toContain(
+      'order-cancelled-',
+    );
+  });
+});
+
+describe('sendAdminOrderMessage guards', () => {
+  it('refuses cancelling templates via send', async () => {
+    const { client, store } = fakeSupabase({ orders: [orderRow()] });
+
+    const result = await sendAdminOrderMessage(
+      client,
+      {
+        orderId: ORDER_ID,
+        templateId: 'order-cancelled-refund',
+        language: 'en',
+      },
+      { config: null },
+    );
+
+    expect(result.status).toBe('cancel-template');
+    expect(store.orders[0].admin_message).toBeNull();
+    expect(store.orders[0].status).toBe('pending_payment');
+  });
+
+  it('refuses non-cancel templates when the order is not pending', async () => {
+    const { client } = fakeSupabase({
+      orders: [orderRow({ status: 'paid' })],
+    });
+
+    const result = await sendAdminOrderMessage(
+      client,
+      { orderId: ORDER_ID, templateId: 'amount-mismatch', language: 'en' },
+      { config: null },
+    );
+
+    expect(result.status).toBe('not-pending');
+  });
+
+  it('keeps the saved message and body when email fails', async () => {
+    const { client, store } = fakeSupabase({ orders: [orderRow()] });
+    const fetchFn = vi.fn(async () => new Response('no', { status: 500 }));
+
+    const result = await sendAdminOrderMessage(
+      client,
+      { orderId: ORDER_ID, templateId: 'amount-mismatch', language: 'en' },
+      {
+        config: { resendApiKey: 'test-key', from: 'Store <a@b.com>' },
+        fetchFn: fetchFn as never,
+      },
+    );
+
+    expect(result.status).toBe('error');
+    if (result.status === 'error') {
+      expect(result.saved).toBe(true);
+      expect(result.body).toContain('ES-ABC123');
+    }
+    expect(store.orders[0].admin_message).toContain('ES-ABC123');
+  });
+});
+
+describe('markRefundReturned', () => {
+  it('clears the flag and amounts, then reports not-pending', async () => {
+    const { client, store } = fakeSupabase({
+      orders: [
+        orderRow({
+          status: 'cancelled',
+          refund_pending: true,
+          refund_pending_amount_usd_cents: 499,
+        }),
+      ],
+    });
+
+    const result = await markRefundReturned(client, { orderId: ORDER_ID });
+    expect(result.status).toBe('ok');
+    if (result.status === 'ok') {
+      expect(result.refundAmountUsdCents).toBe(499);
+    }
+    expect(store.orders[0].refund_pending).toBe(false);
+    expect(store.orders[0].refund_pending_amount_usd_cents).toBeNull();
+
+    const again = await markRefundReturned(client, { orderId: ORDER_ID });
+    expect(again.status).toBe('not-pending');
   });
 });

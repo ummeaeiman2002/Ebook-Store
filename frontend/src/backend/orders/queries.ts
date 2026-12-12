@@ -545,6 +545,8 @@ export type AdminOrderDetail = {
     admin_message: string | null;
     admin_message_at: string | null;
     refund_pending: boolean;
+    refund_pending_amount_pkr: number | null;
+    refund_pending_amount_usd_cents: number | null;
     polar_order_id: string | null;
     refunded_usd_cents: number;
     created_at: string;
@@ -592,7 +594,7 @@ export async function getAdminOrderDetail(
   const { data: order, error: orderError } = await supabase
     .from('orders')
     .select(
-      'id,order_number,ebook_id,bundle_id,buyer_id,amount_pkr,amount_usd_cents,currency,checkout_country,is_preorder,release_at_snapshot,status,paid_at,receipt_sent_at,admin_message,admin_message_at,refund_pending,polar_order_id,refunded_usd_cents,created_at,updated_at,buyer:buyers(id,name,email,mobile,created_at),ebook:ebooks(id,title,slug,release_at),bundle:bundles(id,name,slug)',
+      'id,order_number,ebook_id,bundle_id,buyer_id,amount_pkr,amount_usd_cents,currency,checkout_country,is_preorder,release_at_snapshot,status,paid_at,receipt_sent_at,admin_message,admin_message_at,refund_pending,refund_pending_amount_pkr,refund_pending_amount_usd_cents,polar_order_id,refunded_usd_cents,created_at,updated_at,buyer:buyers(id,name,email,mobile,created_at),ebook:ebooks(id,title,slug,release_at),bundle:bundles(id,name,slug)',
     )
     .eq('id', orderId)
     .maybeSingle();

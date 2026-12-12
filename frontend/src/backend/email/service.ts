@@ -218,6 +218,7 @@ export async function sendOrderReceipt(
           html: email.html,
           text: email.text,
         }),
+        signal: AbortSignal.timeout(10_000),
       });
     } catch (error) {
       logError('Order receipt: provider request failed', {

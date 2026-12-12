@@ -25,6 +25,7 @@ import { AdminMessageTemplates } from '@/features/orders/components/admin-messag
 import { getEmailConfig } from '@/backend/config/env';
 import { ResendReceiptButton } from '@/features/orders/components/resend-receipt-button';
 import { ManualRefundButton } from '@/features/orders/components/manual-refund-button';
+import { RefundPendingButton } from '@/features/orders/components/refund-pending-button';
 import { OrderStatusBadge } from '@/features/orders/components/order-status-badge';
 import { getAdminOrderDetail } from '@/backend/orders/queries';
 import { checkManualPaymentMismatch } from '@/backend/payments/manual/mismatch';
@@ -246,11 +247,20 @@ export default async function AdminOrderDetailPage({
               </span>
             </div>
             {order.refund_pending ? (
-              <p className="rounded-lg border border-destructive/50 bg-destructive/5 p-3 text-sm font-medium text-destructive">
-                Refund pending: is cancelled order ke paisay buyer ko
-                wapis karne hain (bank fees kat kar). Wapis karke apne
-                record mein note kar lein.
-              </p>
+              <div className="space-y-2 rounded-lg border border-destructive/50 bg-destructive/5 p-3">
+                <p className="text-sm font-medium text-destructive">
+                  Refund pending: buyer ke paisay wapis karne hain (bank
+                  fees kat kar)
+                  {order.refund_pending_amount_pkr !== null
+                    ? `: ${formatPkr(order.refund_pending_amount_pkr)}`
+                    : ''}
+                  {order.refund_pending_amount_usd_cents !== null
+                    ? `: ${formatUsdCents(order.refund_pending_amount_usd_cents)}`
+                    : ''}
+                  . Wapis karke neeche wala button dabayein.
+                </p>
+                <RefundPendingButton orderId={order.id} />
+              </div>
             ) : null}
             {order.status === 'paid' ? (
               <ResendReceiptButton orderId={order.id} />
@@ -565,6 +575,19 @@ export default async function AdminOrderDetailPage({
             }}
             canReject={order.status === 'pending_payment'}
             emailConfigured={getEmailConfig() !== null}
+            hasProofEvidence={manualPayments.length > 0}
+            defaultRefundAmount={(() => {
+              const latest = manualPayments[0];
+              if (!latest) return '';
+              if (order.currency === 'USD') {
+                return latest.stated_amount_usd_cents !== null
+                  ? (latest.stated_amount_usd_cents / 100).toFixed(2)
+                  : '';
+              }
+              return latest.stated_amount_pkr !== null
+                ? String(latest.stated_amount_pkr)
+                : '';
+            })()}
           />
           {order.admin_message ? (
             <p className="mt-3 text-xs text-muted-foreground">

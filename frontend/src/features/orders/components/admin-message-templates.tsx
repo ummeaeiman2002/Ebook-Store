@@ -24,9 +24,13 @@ const initialState: AdminMessageState = { status: 'idle' };
 type AdminMessageTemplatesProps = {
   orderId: string;
   fields: AdminMessageFields;
-  /** Reject/cancel only makes sense while payment is pending. */
+  /** Reject/cancel (and these messages) only while payment is pending. */
   canReject: boolean;
   emailConfigured: boolean;
+  /** A payment proof exists, so refund-pending defaults on. */
+  hasProofEvidence: boolean;
+  /** Latest proof stated amount in the order currency, for the refund note. */
+  defaultRefundAmount: string;
 };
 
 /**
@@ -40,10 +44,15 @@ export function AdminMessageTemplates({
   fields,
   canReject,
   emailConfigured,
+  hasProofEvidence,
+  defaultRefundAmount,
 }: AdminMessageTemplatesProps) {
   const [templateId, setTemplateId] = useState(ADMIN_MESSAGE_TEMPLATES[0].id);
   const [language, setLanguage] = useState<AdminMessageLanguage>('en');
   const [copied, setCopied] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [buyerSentMoney, setBuyerSentMoney] = useState(hasProofEvidence);
+  const [refundAmount, setRefundAmount] = useState(defaultRefundAmount);
   const [sendState, sendAction, sending] = useActionState(
     sendAdminMessageAction,
     initialState,
@@ -61,6 +70,11 @@ export function AdminMessageTemplates({
   );
 
   const busy = sending || rejecting;
+  const isCancelTemplate = template?.cancelsOrder ?? false;
+  // Mirror the server rules: cancel templates only via Reject,
+  // non-cancel templates only via Send, both only while pending.
+  const canSend = canReject && !isCancelTemplate;
+  const canCancel = canReject && isCancelTemplate && confirmCancel;
 
   async function copyForWhatsApp() {
     if (!filled) {
@@ -162,7 +176,7 @@ export function AdminMessageTemplates({
           <input type="hidden" name="orderId" value={orderId} />
           <input type="hidden" name="templateId" value={templateId} />
           <input type="hidden" name="language" value={language} />
-          <Button type="submit" size="sm" disabled={busy}>
+          <Button type="submit" size="sm" disabled={busy || !canSend}>
             {sending
               ? 'Bhej raha hai...'
               : emailConfigured
@@ -191,11 +205,24 @@ export function AdminMessageTemplates({
             <input type="hidden" name="orderId" value={orderId} />
             <input type="hidden" name="templateId" value={templateId} />
             <input type="hidden" name="language" value={language} />
+            <input type="hidden" name="buyerSentMoneySet" value="1" />
+            <input
+              type="hidden"
+              name="refundCurrency"
+              value={fields.currency}
+            />
+            {confirmCancel && (
+              <input type="hidden" name="confirmCancel" value="yes" />
+            )}
+            {buyerSentMoney && (
+              <input type="hidden" name="buyerSentMoney" value="yes" />
+            )}
+            <input type="hidden" name="refundAmount" value={refundAmount} />
             <Button
               type="submit"
               size="sm"
               variant="destructive"
-              disabled={busy}
+              disabled={busy || !canCancel}
             >
               {rejecting ? 'Cancel ho raha hai...' : 'Reject order (cancel)'}
             </Button>
@@ -203,13 +230,81 @@ export function AdminMessageTemplates({
         )}
       </div>
 
-      {canReject && (
+      {canReject && isCancelTemplate && (
         <p className="text-xs text-muted-foreground">
-          Reject karne se order cancel ho jayega, ebook issue nahi hogi,
-          aur refund pending ka note lag jayega taake aap buyer ke paisay
-          wapis karna na bhoolein. Message buyer ke order page par bhi
-          nazar ayega.
+          Ye cancel wala message hai, ye sirf Reject button se jayega
+          taake order waqai cancel ho. Sirf message bhejne se order
+          cancel nahi hota.
         </p>
+      )}
+      {canReject && !isCancelTemplate && (
+        <p className="text-xs text-muted-foreground">
+          Ye message sirf bhejne ke liye hai, is se order cancel nahi
+          hoga. Cancel karne ke liye upar se cancel wala template
+          chunein.
+        </p>
+      )}
+      {!canReject && (
+        <p className="text-xs text-muted-foreground">
+          Ye message sirf pending payment walay order par istemal ho
+          sakte hain.
+        </p>
+      )}
+
+      {canReject && (
+        <div className="space-y-2 rounded-lg border border-border p-3">
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={buyerSentMoney}
+              onChange={(event) => setBuyerSentMoney(event.target.checked)}
+              className="mt-1 size-4 shrink-0"
+            />
+            <span>
+              Buyer ne paisay bhejay hain, wapis karne hain (refund
+              pending note lagega
+              {defaultRefundAmount
+                ? `, raqam ${defaultRefundAmount} ${fields.currency}`
+                : ''}
+              ). Agar paisay mile hi nahi (maslan jaali screenshot) to
+              ye box khali chor dein.
+            </span>
+          </label>
+          {buyerSentMoney && (
+            <div className="flex items-center gap-2 pl-6">
+              <Label htmlFor={`refund-amount-${orderId}`}>
+                Wapis karne wali raqam ({fields.currency})
+              </Label>
+              <input
+                id={`refund-amount-${orderId}`}
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step={fields.currency === 'USD' ? '0.01' : '1'}
+                value={refundAmount}
+                onChange={(event) => setRefundAmount(event.target.value)}
+                className="h-9 w-32 rounded-lg border border-border bg-background px-2 text-sm"
+              />
+            </div>
+          )}
+          <label className="flex items-start gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              checked={confirmCancel}
+              onChange={(event) => setConfirmCancel(event.target.checked)}
+              className="mt-1 size-4 shrink-0"
+            />
+            <span>
+              Haan, mein waqai ye order cancel karna chahti hoon. Ebook
+              issue nahi hogi.
+            </span>
+          </label>
+          <p className="text-xs text-muted-foreground">
+            Reject karne se order cancel ho jayega aur message buyer ke
+            order page par bhi nazar ayega
+            {emailConfigured ? ' aur email bhi jayega' : ''}.
+          </p>
+        </div>
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { computeSalesSummary, type SalesOrderRow } from '@/backend/admin/sales';
 import {
@@ -322,6 +322,16 @@ describe('cumulative partial refunds (M6)', () => {
 });
 
 describe('duplicate and expired payments (M2, M3)', () => {
+  // Card payments on: these tests cover paid settlement, which the
+  // card switch gates when off.
+  beforeEach(() => {
+    process.env.CARD_PAYMENTS_ENABLED = 'true';
+  });
+
+  afterEach(() => {
+    delete process.env.CARD_PAYMENTS_ENABLED;
+  });
+
   const paidEvent = (polarId: string) => ({
     type: 'order.paid',
     data: {

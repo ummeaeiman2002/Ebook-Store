@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createBundleOrder } from '@/backend/orders/service';
 import { prepareBuyerDelivery } from '@/backend/orders/fulfillment';
@@ -560,6 +560,16 @@ function polarTables(orderOverrides: Partial<Row> = {}) {
 }
 
 describe('Polar webhook for bundle orders', () => {
+  // Card payments on: these tests cover paid settlement, which the
+  // card switch gates when off.
+  beforeEach(() => {
+    process.env.CARD_PAYMENTS_ENABLED = 'true';
+  });
+
+  afterEach(() => {
+    delete process.env.CARD_PAYMENTS_ENABLED;
+  });
+
   it('marks a bundle order paid when the amount matches the bundle snapshot', async () => {
     const { client, store } = fakeSupabase(polarTables());
 

@@ -485,6 +485,81 @@ async function processRefundEvent(
 }
 
 /**
+ * The paid-transition CAS matched no row: the order changed state
+ * between lookup and update (for example the admin cancelled it, or
+ * a duplicate delivery won). Re-read the order instead of assuming
+ * a harmless duplicate: money settled for a cancelled/failed/
+ * refunded order, or for an order paid by a different Polar
+ * payment, needs a refund queued for the owner.
+ */
+async function handlePaidCasLoser(
+  supabase: SupabaseClient,
+  args: {
+    webhookId: string;
+    eventType: string;
+    polarOrder: PolarOrder;
+    order: OrderRow;
+  },
+): Promise<PolarWebhookResult> {
+  const { data, error } = await supabase
+    .from('orders')
+    .select(ORDER_FIELDS)
+    .eq('id', args.order.id)
+    .maybeSingle();
+
+  if (error) {
+    logError('Polar webhook: CAS loser re-read failed', {
+      code: error.code,
+    });
+    return { status: 'error', reason: 'order re-read failed' };
+  }
+
+  const fresh = (data as OrderRow | null) ?? args.order;
+  const needsRefund =
+    fresh.status === 'cancelled' ||
+    fresh.status === 'failed' ||
+    fresh.status === 'refunded' ||
+    (fresh.status === 'paid' &&
+      fresh.polar_order_id !== args.polarOrder.id);
+
+  if (!needsRefund) {
+    await recordWebhookEvent(supabase, {
+      webhookId: args.webhookId,
+      eventType: args.eventType,
+      polarOrderId: args.polarOrder.id,
+      orderId: fresh.id,
+    });
+    return { status: 'ok', action: 'duplicate' };
+  }
+
+  logWarn('Polar webhook: settled payment needs refund after CAS loss', {
+    orderNumber: fresh.order_number,
+    orderStatus: fresh.status,
+    polarOrderId: args.polarOrder.id,
+  });
+  await insertAuditEntry(supabase, {
+    action: 'duplicate_payment_refund_needed',
+    orderId: fresh.id,
+    metadata: {
+      polar_order_id: args.polarOrder.id,
+      original_polar_order_id: fresh.polar_order_id,
+      order_status: fresh.status,
+      amount_usd_cents: fresh.amount_usd_cents,
+      polar_subtotal_amount: args.polarOrder.subtotal_amount ?? null,
+      polar_total_amount: args.polarOrder.total_amount ?? null,
+      cas_loser: true,
+    },
+  });
+  await recordWebhookEvent(supabase, {
+    webhookId: args.webhookId,
+    eventType: args.eventType,
+    polarOrderId: args.polarOrder.id,
+    orderId: fresh.id,
+  });
+  return { status: 'ok', action: 'refund-needed' };
+}
+
+/**
  * Processes one verified Polar webhook. Only a signature-verified
  * order.paid (or order.updated reporting paid) whose amount reconciles
  * with the order snapshot may mark the order paid. Marking paid unlocks
@@ -770,7 +845,12 @@ export async function processPolarWebhook(
     }
 
     if (!refunded) {
-      return { status: 'ok', action: 'duplicate' };
+      return handlePaidCasLoser(supabase, {
+        webhookId: args.webhookId,
+        eventType: type,
+        polarOrder,
+        order,
+      });
     }
 
     const revoked = await revokeOrderDownloadLinks(supabase, order.id);
@@ -870,7 +950,12 @@ export async function processPolarWebhook(
   }
 
   if (!updated) {
-    return { status: 'ok', action: 'duplicate' };
+    return handlePaidCasLoser(supabase, {
+      webhookId: args.webhookId,
+      eventType: type,
+      polarOrder,
+      order,
+    });
   }
 
   // Count the discount use on the paid transition (claim-guarded, so

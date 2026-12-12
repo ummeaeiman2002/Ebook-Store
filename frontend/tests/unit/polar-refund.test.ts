@@ -138,6 +138,14 @@ function fakeSupabase(state: {
               return Promise.resolve({ data: null, error: null });
             }
 
+            // Test hook: simulate losing the CAS race because the
+            // order changed state between lookup and update.
+            if (row.__cas_lose_status) {
+              row.status = row.__cas_lose_status;
+              delete row.__cas_lose_status;
+              return Promise.resolve({ data: null, error: null });
+            }
+
             Object.assign(row, updateValues);
             return Promise.resolve({ data: { id: row.id }, error: null });
           }
@@ -372,5 +380,36 @@ describe('processPolarWebhook refunds', () => {
       'card_disabled_payment_refund_needed',
     ]);
     expect(state.events).toHaveLength(1);
+  });
+
+  it('queues refund-needed when the paid CAS loses to a cancellation', async () => {
+    const state = paidState();
+    state.orders[0].status = 'pending_payment';
+    state.orders[0].polar_order_id = null;
+    state.orders[0].__cas_lose_status = 'cancelled';
+
+    const result = await processPolarWebhook(fakeSupabase(state), {
+      webhookId: 'wh_7',
+      rawEvent: {
+        type: 'order.paid',
+        data: {
+          id: 'polar_order_10',
+          status: 'paid',
+          currency: 'usd',
+          subtotal_amount: 499,
+          discount_amount: 0,
+          checkout_id: 'checkout_1',
+          metadata: {
+            order_id: '11111111-1111-4111-8111-111111111111',
+          },
+        },
+      },
+    });
+
+    expect(result).toEqual({ status: 'ok', action: 'refund-needed' });
+    expect(state.orders[0].status).toBe('cancelled');
+    expect(state.audits.map((audit) => audit.action)).toEqual([
+      'duplicate_payment_refund_needed',
+    ]);
   });
 });
