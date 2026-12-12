@@ -8,6 +8,7 @@ import {
   Download,
   FileSearch,
   LayoutDashboard,
+  HardDriveDownload,
   Library,
   LogOut,
   Package,
@@ -32,6 +33,7 @@ const adminNavigation = [
   { href: "/admin/discounts", label: "Discounts", icon: Percent },
   { href: "/admin/reviews", label: "Reviews", icon: Star },
   { href: "/admin/check-pdf", label: "Check PDF", icon: FileSearch },
+  { href: "/admin/backup", label: "Backup", icon: HardDriveDownload },
 ];
 
 type AdminShellProps = {

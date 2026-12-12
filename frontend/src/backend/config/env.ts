@@ -339,6 +339,32 @@ export function getMaintenanceConfig(): MaintenanceConfig | null {
   };
 }
 
+export type BackupConfig = {
+  /** Null when unset/too short: backups are disabled, never plaintext. */
+  passphrase: string | null;
+  /** BACKUP_CRON_SECRET, falling back to the shared CRON_SECRET. */
+  cronSecret: string | null;
+};
+
+/**
+ * Backup settings. The passphrase lives ONLY in hosting environment
+ * variables: never in the database, never in chat, never in logs. It is
+ * not trimmed beyond surrounding whitespace from copy/paste.
+ */
+export function getBackupConfig(): BackupConfig {
+  const passphrase = process.env.BACKUP_PASSPHRASE?.trim();
+  const cronSecret =
+    process.env.BACKUP_CRON_SECRET?.trim() ||
+    process.env.CRON_SECRET?.trim() ||
+    null;
+
+  return {
+    passphrase:
+      passphrase && passphrase.length >= 16 ? passphrase : null,
+    cronSecret,
+  };
+}
+
 /*
  * Whop webhook verification is disabled while manual payment review is used.
  *

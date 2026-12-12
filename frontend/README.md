@@ -430,36 +430,101 @@ Sensitive keys (tokens, secrets, signatures, passwords) are redacted. Set
 
 ## Backups
 
-There is no in-app backup tool yet (one is planned for a later
-release; until then there are no `BACKUP_*` environment variables to
-set). Run this manual routine **weekly**, and always before applying
-a migration or making a risky production change:
+Backup lazmi mehfooz hai: poori store ka data ek hi **encrypted** file
+mein milta hai (AES-256-GCM; key aap ke `BACKUP_PASSPHRASE` se banti
+hai). Bina passphrase ke file kisi ke kaam ki nahi, aur bina encryption
+ke backup kabhi banta hi nahi.
 
-1. **Database export.** Supabase Dashboard > Database > Backups:
-   confirm scheduled backups are on for the project plan. In
-   addition, take your own export you control: Dashboard > SQL
-   Editor is not an export tool, so use the Supabase CLI
-   (`supabase db dump --db-url <connection-string> -f backup-YYYY-MM-DD.sql`)
-   or `pg_dump` with the connection string from Dashboard > Project
-   Settings > Database. Treat the dump as secret: it contains buyer
-   names, emails, mobile numbers, and order history.
-2. **Storage buckets.** Download the contents of all four buckets
-   (`ebooks`, `purchases`, `payment-proofs`, `covers`) from
-   Dashboard > Storage, or sync them with the Supabase CLI / S3
-   storage endpoint. The `ebooks` bucket (original PDFs) is the one
-   that cannot be regenerated; `purchases` can be regenerated from
-   the originals, and `payment-proofs` are your payment evidence.
-3. **Store copies outside Supabase.** Keep the dated database dump
-   and bucket downloads together in at least one place that is not
-   the Supabase project (for example an encrypted folder on your own
-   computer plus a cloud drive). A backup that only exists inside
-   the thing it backs up is not a backup.
-4. **Keep a few generations.** Retain at least the last 4 weekly
-   backups; delete older ones deliberately rather than letting them
-   pile up with buyer data in them.
-5. **Test restores occasionally.** A backup you have never restored
-   is a hope, not a backup: restore the dump into a scratch Supabase
-   project once in a while and check the tables and row counts.
+**Pehli dafa setup (sirf ek martaba):**
+
+1. Hosting dashboard (Vercel/Cloudflare) > Settings > Environment
+   Variables mein `BACKUP_PASSPHRASE` add karein: ek lamba jumla jo
+   sirf aap ko yaad ho, kam az kam 16 characters. Ye sirf wahan
+   likhein — chat mein kabhi nahi bhejna, database mein bhi store
+   nahi hota. Ek copy password manager ya kagaz par alag mehfooz
+   jagah rakhein. **Passphrase bhool gayin to backup kabhi nahi
+   khulega.**
+2. `BACKUP_CRON_SECRET` bhi add karein (koi lambi random value), ya
+   khali chor dein to `CRON_SECRET` hi istemal hoga.
+3. Supabase mein migration `0022_backups.sql` apply karein (private
+   `backups` bucket + `backup_runs` table), phir site redeploy karein.
+
+**Haftay mein ek dafa (aap ka kaam, 2 minute):**
+
+1. Admin panel > **Backup** > "Download full backup" dabayein.
+   `huma-qureshi-ebooks-backup-YYYY-MM-DD.enc` file download hogi.
+2. File apne laptop **aur** ek USB/cloud par rakhein. Passphrase file
+   ke saath kabhi na rakhein — alag jagah.
+3. Dashboard par agar "aakhri backup 7 din se purana" wali warning
+   aaye to usi din download kar lein.
+
+**Daily automatic backup (khud-ba-khud):** free account
+[cron-job.org](https://cron-job.org) par banayein, phir ek job:
+
+- URL: `https://store.humaqureshinovels.com/api/cron/backup`
+- Method: `POST`, schedule: daily (maslan raat 3 bajay Pakistan time)
+- Header: `Authorization: Bearer <BACKUP_CRON_SECRET ki value>`
+  (value sirf cron-job.org aur hosting settings mein; chat mein nahi)
+
+Har raat encrypted backup private `backups` bucket mein save hota hai
+aur 14 din se puranay khud delete ho jate hain. Galat secret par
+endpoint sirf `401` deta hai. Note: ye automatic copies Supabase ke
+andar hoti hain, is liye haftay wala laptop download phir bhi lazmi
+hai — backup jo sirf usi cheez ke andar ho jis ka backup hai, wo
+backup nahi hota.
+
+**Backup mein kya hai / kya nahi:**
+
+- Hai: saari tables (ebooks, bundles, buyers, orders, order items,
+  purchases, manual payment submissions, discount codes, reviews,
+  webhook events, admin allowlist, audit log) har table ke row count
+  aur SHA-256 checksum ke saath; storage ki list (bucket, path, size)
+  aur — agar kul size 100 MB tak ho to — asal files bhi
+  (`ebooks`, `purchases`, `covers`, `payment-proofs`). 100 MB se zyada
+  hon to sirf list aayegi aur file ke andar note bhi hoga; phir
+  Supabase Dashboard > Storage se buckets alag download kar lein.
+- Nahi hai: login passwords (auth users). Restore ke baad admin
+  account haath se dobara banana parta hai. Download links bhi nahi
+  hain; buyers ko restore ke baad naye links milte hain.
+
+**Backup check karna (restore kiye baghair):**
+
+```bash
+BACKUP_PASSPHRASE='<aap ka passphrase>' \
+  node scripts/verify-backup.mjs huma-qureshi-ebooks-backup-2026-12-12.enc
+```
+
+Ye passphrase, har table ka count aur checksum verify karta hai;
+file mein zara si tabdeeli bhi pakri jati hai.
+
+**Restore (Allah na kare zaroorat pare to):**
+
+1. Naya fresh Supabase project banayein.
+2. Migrations `0001` se `0022` tak tartib se apply karein.
+3. Supabase Auth > Users mein apna admin user haath se banayein, phir
+   SQL Editor mein us ki id `admin_users` mein dal dein.
+4. Pehle dry-run (kuch write nahi hota), phir asal restore:
+
+```bash
+BACKUP_PASSPHRASE='<aap ka passphrase>' \
+  node scripts/restore-backup.mjs <backup.enc>
+
+BACKUP_PASSPHRASE='<aap ka passphrase>' \
+NEXT_PUBLIC_SUPABASE_URL='https://<naya-project>.supabase.co' \
+SUPABASE_SERVICE_ROLE_KEY='<naye project ki service-role key>' \
+  node scripts/restore-backup.mjs <backup.enc> --apply
+```
+
+   Tables sahi tartib (FK-safe) mein import hoti hain aur embedded
+   storage files dobara upload ho jati hain.
+5. Hosting env vars naye project ki taraf kar ke redeploy karein,
+   admin login aur ek test order lazmi check karein.
+
+**Launch se pehle ek dafa test restore lazmi karein** (scratch
+project par): jo backup kabhi restore kar ke nahi dekha, wo umeed
+hai, backup nahi. Supabase Dashboard > Database > Backups mein
+scheduled backups bhi confirm kar lein, lekin apna encrypted backup
+hi asal bharosa hai.
 
 ## Scripts
 
@@ -542,8 +607,9 @@ the default load check because they require live data and consume storage.
     `CLEANUP_DOWNLOAD_LINK_RETENTION_DAYS` /
     `CLEANUP_WEBHOOK_EVENT_RETENTION_DAYS`.
   - Logging: `LOG_LEVEL` (optional, default `info`).
-  - Backups: no variables yet — the in-app backup tool comes in a
-    later release; until then follow the manual "Backups" routine.
+  - Backups: `BACKUP_PASSPHRASE` (16+ characters; without it backups
+    are disabled, never plaintext) and `BACKUP_CRON_SECRET` (falls
+    back to `CRON_SECRET`). See "Backups".
   Bank/wallet account details and all secrets are server-only and are
   never exposed to the browser. Never commit `.env.local` or paste
   secret values into chat/tickets.

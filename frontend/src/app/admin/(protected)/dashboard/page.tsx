@@ -1,6 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BookOpen, Download, ReceiptText, ShieldCheck, Users } from "lucide-react";
+import {
+  AlertTriangle,
+  BookOpen,
+  Download,
+  ReceiptText,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +20,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { getAdminOverview } from "@/backend/admin/queries";
+import { getLastBackup, isBackupStale } from "@/backend/backup/service";
+import { createSupabaseServiceRoleClient } from "@/backend/supabase/service-role";
 import { getSalesSummary, type SalesPeriod } from "@/backend/admin/sales";
 import { formatDate, formatPkr, formatUsdCents } from "@/features/ebooks/format";
 import { formatOrderAmount } from "@/features/orders/format";
@@ -72,10 +81,13 @@ function PeriodCard({
 }
 
 export default async function AdminDashboardPage() {
-  const [overview, sales] = await Promise.all([
+  const serviceClient = createSupabaseServiceRoleClient();
+  const [overview, sales, lastBackup] = await Promise.all([
     getAdminOverview(),
     getSalesSummary(),
+    serviceClient ? getLastBackup(serviceClient) : Promise.resolve(null),
   ]);
+  const backupStale = isBackupStale(lastBackup);
 
   const stats = overview
     ? [
@@ -111,6 +123,32 @@ export default async function AdminDashboardPage() {
           supabase/migrations.
         </AlertDescription>
       </Alert>
+
+      {backupStale || !lastBackup ? (
+        <Alert variant="destructive">
+          <AlertTriangle aria-hidden="true" />
+          <AlertTitle>
+            {lastBackup
+              ? `Aakhri backup ${formatDate(lastBackup.createdAt)} ko bana tha (7 din se purana)`
+              : "Abhi tak koi backup nahi bana"}
+          </AlertTitle>
+          <AlertDescription>
+            Store ka data mehfooz rakhne ke liye aaj hi encrypted backup
+            download karein.{" "}
+            <Link href="/admin/backup" className="font-medium underline">
+              Backup page kholein
+            </Link>
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Aakhri backup: {formatDate(lastBackup.createdAt)} (
+          {lastBackup.source === "cron" ? "daily automatic" : "manual"}) —{" "}
+          <Link href="/admin/backup" className="underline">
+            Backup page
+          </Link>
+        </p>
+      )}
 
       {overview ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
